@@ -159,3 +159,27 @@ describe('fsearch Trigram Indexing', () => {
     expect(empty).toEqual([]);
   });
 });
+
+describe('PGlite In-Process WASM Postgres', () => {
+  test('initializes schema and queries indexed files in WASM', async () => {
+    const { LocalPostgresEngine } = await import('../src/lib/pglite');
+    const pg = new LocalPostgresEngine();
+    await pg.initialize();
+    expect(pg.isInitialized()).toBe(true);
+
+    await pg.insertFile({
+      id: 'f_test_1',
+      path: '/home/docs/financial_statement.pdf',
+      filename: 'financial_statement.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 1048576,
+    });
+
+    const total = await pg.totalFiles();
+    expect(total).toBe(1);
+
+    const rows = await pg.queryFiles('financial');
+    expect(rows.length).toBe(1);
+    expect(rows[0].filename).toBe('financial_statement.pdf');
+  });
+});
