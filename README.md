@@ -28,9 +28,9 @@ Typical flow: pick a source folder → preview the plan → execute → undo if 
 ## Architecture
 
 ```
-Tauri Desktop Shell (src-tauri)
-  └─ Frontend / Mascot UI  (Tauri WebView — HTML/CSS/JS; mascot state via broomed-core::mascot)
-       └─ Rust App Layer   (src-tauri/src/main.rs — Tauri commands bridging UI ↔ core)
+GPUIX Desktop Shell (broomed-app/gpuix)
+  └─ Native GPU UI  (React 19 + TypeScript on Zed GPUI graphics engine, zero WebView2)
+       └─ Broomed Core Bridge (IPC / CLI / Ephemeral PGX sandbox)
             └─ Broomed Core (crates/broomed-core)
                  ├─ filesystem  — SafeWalk, TraversalBudget (crates/broomed-core/src/fs.rs)
                  ├─ indexing    — walk + metadata, hash (hash.rs, db.rs)
@@ -38,13 +38,14 @@ Tauri Desktop Shell (src-tauri)
                  ├─ organization — plan_move / execute / copy_recursively (operation.rs)
                  ├─ safety      — validate_path, protected-dir checks (security.rs)
                  ├─ history     — SQLite journal, record / undo (operation.rs::Journal, db.rs)
+                 ├─ ephemeral_pgx — copy-on-write PGX database branching for agents (ephemeral_pgx.rs)
                  └─ Embedded AI — hardware (hardware.rs), model manager (models.rs),
                                   engines (engines.rs: Embedding/Text/Vision/Audio/OCR/Media),
                                   orchestrator (orchestrator.rs), analysis (analysis.rs),
                                   cache (cache.rs), search (search.rs), watcher (watcher.rs)
 ```
 
-Actual crate layout (`crates/broomed-core/src`): `ai`, `analysis`, `bridge`, `cache`, `db`, `engines`, `error`, `fs`, `hardware`, `hash`, `intent`, `mascot`, `models`, `operation`, `orchestrator`, `search`, `security`, `types`, `watcher`.
+Actual crate layout (`crates/broomed-core/src`): `ai`, `analysis`, `bench`, `bridge`, `cache`, `db`, `device`, `engines`, `ephemeral_pgx`, `error`, `fs`, `hardware`, `hash`, `integration_tests`, `intent`, `license`, `mascot`, `mode`, `models`, `online`, `operation`, `orchestrator`, `search`, `secure_store`, `security`, `types`, `watcher`.
 
 Data flow: `SafeWalk` → `hash`/`fs` metadata → `orchestrator::Orchestrator::analyze` (deterministic metadata → decides minimal AI specialists → invoke only needed engine) → `engines` (Embedding/TextReasoning/Vision/Audio/OCR/Media, all lazily loaded, CPU-only fallback) → `analysis::FileAnalysis` (normalized, hash+model-version cache key) → `operation::plan_move` (validates src/dst under base, rejects existing dst) → `operation::execute` (rename with cross-device copy+hash-verify fallback, `create_dir_all` for parents) → `Journal::record` → `Journal::undo` (reverse rename with same verification).
 
