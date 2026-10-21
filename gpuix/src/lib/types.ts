@@ -27,6 +27,16 @@ export type AiTask =
 
 export type AiMode = 'local' | 'hybrid' | 'online';
 
+export type GemmaModelId = 'embedding-gemma-300m' | 'gemma-4-e2b';
+
+export type MrlDimension = 768 | 256 | 128;
+
+export interface TrigramSearchResult {
+  matched_files: string[];
+  elapsed_us: number;
+  source: 'trigram_bloom' | 'fsearch_daemon' | 'sqlite';
+}
+
 export type HardwareTier = 'tier0_cpu' | 'tier1_accel' | 'tier2_gpu';
 
 export interface HardwareInfo {

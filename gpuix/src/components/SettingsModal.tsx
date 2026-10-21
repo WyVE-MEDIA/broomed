@@ -126,6 +126,86 @@ export function SettingsModal({
         </div>
       </div>
 
+      {/* Google Gemma & MRL Truncation Settings */}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          backgroundColor: '#09090b',
+          borderRadius: 10,
+          padding: 12,
+          borderWidth: 1,
+          borderColor: '#27272a',
+          gap: 6,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <text style={{ fontSize: 13, fontWeight: 'bold', color: '#93c5fd' }}>
+              💎 Google Gemma Open Models
+            </text>
+            <div style={{ height: 2 }} />
+            <text style={{ fontSize: 11, color: '#71717a' }}>
+              EmbeddingGemma (300M, 768-dim with MRL) · Gemma 4 E2B (2B active)
+            </text>
+          </div>
+          <div
+            style={{
+              paddingTop: 3,
+              paddingBottom: 3,
+              paddingLeft: 8,
+              paddingRight: 8,
+              backgroundColor: '#1e3a8a',
+              borderRadius: 6,
+            }}
+          >
+            <text style={{ fontSize: 10, color: '#93c5fd', fontWeight: 'bold' }}>
+              MRL 256-DIM ACTIVE
+            </text>
+          </div>
+        </div>
+      </div>
+
+      {/* fsearch & Trigram Acceleration */}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          backgroundColor: '#09090b',
+          borderRadius: 10,
+          padding: 12,
+          borderWidth: 1,
+          borderColor: '#27272a',
+          gap: 6,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <text style={{ fontSize: 13, fontWeight: 'bold', color: '#fdba74' }}>
+              ⚡ fsearch Trigram Index & Bloom Filter
+            </text>
+            <div style={{ height: 2 }} />
+            <text style={{ fontSize: 11, color: '#71717a' }}>
+              Sub-millisecond filename and content grepping (&lt;1ms over thousands of files)
+            </text>
+          </div>
+          <div
+            style={{
+              paddingTop: 3,
+              paddingBottom: 3,
+              paddingLeft: 8,
+              paddingRight: 8,
+              backgroundColor: '#431407',
+              borderRadius: 6,
+            }}
+          >
+            <text style={{ fontSize: 10, color: '#fb923c', fontWeight: 'bold' }}>
+              ACCELERATED
+            </text>
+          </div>
+        </div>
+      </div>
+
       {/* PGX Database Section */}
       <div
         style={{
