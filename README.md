@@ -45,7 +45,7 @@ GPUIX Desktop Shell (broomed-app/gpuix)
                                   cache (cache.rs), search (search.rs), watcher (watcher.rs)
 ```
 
-Actual crate layout (`crates/broomed-core/src`): `ai`, `analysis`, `bench`, `bridge`, `cache`, `db`, `device`, `engines`, `ephemeral_pgx`, `error`, `fs`, `hardware`, `hash`, `integration_tests`, `intent`, `license`, `mascot`, `mode`, `models`, `online`, `operation`, `orchestrator`, `search`, `secure_store`, `security`, `types`, `watcher`.
+Actual crate layout (`crates/broomed-core/src`): `ai`, `analysis`, `bench`, `bridge`, `cache`, `db`, `device`, `engines`, `ephemeral_pgx`, `error`, `ffi`, `fs`, `fsearch_fastpath`, `hardware`, `hash`, `integration_tests`, `intent`, `license`, `mascot`, `mode`, `models`, `online`, `operation`, `orchestrator`, `rules_engine`, `search`, `secure_store`, `security`, `trigram_index`, `types`, `watcher`.
 
 Data flow: `SafeWalk` → `hash`/`fs` metadata → `orchestrator::Orchestrator::analyze` (deterministic metadata → decides minimal AI specialists → invoke only needed engine) → `engines` (Embedding/TextReasoning/Vision/Audio/OCR/Media, all lazily loaded, CPU-only fallback) → `analysis::FileAnalysis` (normalized, hash+model-version cache key) → `operation::plan_move` (validates src/dst under base, rejects existing dst) → `operation::execute` (rename with cross-device copy+hash-verify fallback, `create_dir_all` for parents) → `Journal::record` → `Journal::undo` (reverse rename with same verification).
 

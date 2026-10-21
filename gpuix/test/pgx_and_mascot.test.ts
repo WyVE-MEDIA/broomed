@@ -182,4 +182,10 @@ describe('PGlite In-Process WASM Postgres', () => {
     expect(rows.length).toBe(1);
     expect(rows[0].filename).toBe('financial_statement.pdf');
   });
+
+  test('bridge handles native/fallback scan seamlessly', async () => {
+    const scan = await bridge.scanDirectory('~/TestDir', 10);
+    expect(scan.files.length).toBeGreaterThan(0);
+    expect(scan.total).toBe(scan.files.length);
+  });
 });
