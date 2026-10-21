@@ -32,15 +32,18 @@ pub fn parse_intent_str(text: &str) -> String {
     format!("{:?}", parse_intent(text))
 }
 
-// ── Backwards-compatible aliases ──────────────────────────────────────────
+// ── Backwards-compatible aliases (deprecated in favor of native Rust/FFI) ─
+#[deprecated(since = "0.2.0", note = "Use scan_directory instead")]
 pub fn scan_directory_py(base: &str, max_files: usize) -> Result<Vec<String>, CoreError> {
     scan_directory(base, max_files)
 }
 
+#[deprecated(since = "0.2.0", note = "Use hash_file_str instead")]
 pub fn hash_file_py(path: &str) -> Result<String, CoreError> {
     hash_file_str(path)
 }
 
+#[deprecated(since = "0.2.0", note = "Use parse_intent_str instead")]
 pub fn parse_intent_py(text: &str) -> String {
     parse_intent_str(text)
 }
@@ -62,6 +65,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn scan_directory_py_ok() {
         let base = env!("CARGO_MANIFEST_DIR").to_string();
         let files = scan_directory_py(&base, 50_000).unwrap();
@@ -75,6 +79,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn hash_file_str_roundtrip() {
         let dir = std::env::temp_dir().join(format!("broomed_bridge_hash_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
@@ -88,6 +93,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn parse_intent_str_debug() {
         let s = parse_intent_str("organize my downloads");
         assert!(s.contains("Organize"));

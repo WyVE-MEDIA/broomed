@@ -8,6 +8,7 @@ pub mod device;
 pub mod engines;
 pub mod ephemeral_pgx;
 pub mod error;
+pub mod ffi;
 pub mod fs;
 pub mod fsearch_fastpath;
 pub mod hardware;
