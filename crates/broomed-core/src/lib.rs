@@ -6,6 +6,7 @@ pub mod cache;
 pub mod db;
 pub mod device;
 pub mod engines;
+pub mod ephemeral_pgx;
 pub mod error;
 pub mod fs;
 pub mod hardware;
