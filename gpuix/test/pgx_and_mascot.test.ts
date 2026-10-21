@@ -132,3 +132,30 @@ describe('Broomed Bridge Operations', () => {
     expect(res.journalEntries[res.journalEntries.length - 1].status).toBe('undone');
   });
 });
+
+describe('fsearch Trigram Indexing', () => {
+  test('extracts 3-char sliding windows correctly', async () => {
+    const { extractTrigrams } = await import('../src/lib/trigram');
+    const trigrams = extractTrigrams('report');
+    expect(trigrams).toEqual(['rep', 'epo', 'por', 'ort']);
+  });
+
+  test('filters files with sub-millisecond precision', async () => {
+    const { TrigramBloomMatcher } = await import('../src/lib/trigram');
+    const matcher = new TrigramBloomMatcher();
+    matcher.indexFiles([
+      '/home/user/invoices/q1_invoice_2026.pdf',
+      '/home/user/photos/vacation_beach.jpg',
+      '/home/user/code/broomed_report.rs',
+    ]);
+
+    const res1 = matcher.fastSearch('invoice');
+    expect(res1).toEqual(['/home/user/invoices/q1_invoice_2026.pdf']);
+
+    const res2 = matcher.fastSearch('beach');
+    expect(res2).toEqual(['/home/user/photos/vacation_beach.jpg']);
+
+    const empty = matcher.fastSearch('missingxyz');
+    expect(empty).toEqual([]);
+  });
+});

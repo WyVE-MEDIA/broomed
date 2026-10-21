@@ -83,6 +83,40 @@ impl ModelRegistry {
         Self { models: m }
     }
 
+    /// Registry including Google Gemma models (EmbeddingGemma 300M and Gemma 4 E2B for Tier 2 GPU users).
+    pub fn pro_gemma_registry() -> Self {
+        let mut r = Self::default_registry();
+        r.models.insert(
+            "embedding-gemma-300m".into(),
+            ModelManifest {
+                id: "embedding-gemma-300m".into(),
+                version: "1.0.0".into(),
+                filename: "embedding-gemma-300m-q8_0.gguf".into(),
+                checksum: "".into(),
+                size_bytes: 185_000_000,
+                runtime: "candle-onnx".into(),
+                min_app_version: None,
+            },
+        );
+        r.models.insert(
+            "gemma-4-e2b".into(),
+            ModelManifest {
+                id: "gemma-4-e2b".into(),
+                version: "1.0.0".into(),
+                filename: "gemma-4-e2b-q4_k_m.gguf".into(),
+                checksum: "".into(),
+                size_bytes: 1_280_000_000,
+                runtime: "llama.cpp".into(),
+                min_app_version: None,
+            },
+        );
+        r
+    }
+
+    pub fn get_model(&self, id: &str) -> Option<&ModelManifest> {
+        self.models.get(id)
+    }
+
     pub fn total_default_bytes(&self) -> u64 {
         self.models.values().map(|v| v.size_bytes).sum()
     }
@@ -250,6 +284,14 @@ mod tests {
             "total {total} too small, check manifest"
         );
         assert!(total <= 750_000_000, "total {total} exceeds 700MB target");
+    }
+    #[test]
+    fn test_pro_gemma_registry() {
+        let r = ModelRegistry::pro_gemma_registry();
+        let eg = r.get_model("embedding-gemma-300m").unwrap();
+        assert_eq!(eg.size_bytes, 185_000_000);
+        let g4 = r.get_model("gemma-4-e2b").unwrap();
+        assert_eq!(g4.size_bytes, 1_280_000_000);
     }
     #[test]
     fn no_single_model_over_300() {
