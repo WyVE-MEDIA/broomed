@@ -12,6 +12,7 @@ import { CommandBar } from './components/CommandBar';
 import { PlanOverlay } from './components/PlanOverlay';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { ModelManagerModal } from './components/ModelManagerModal';
 import { HardwareBadge } from './components/HardwareBadge';
 
 export function App() {
@@ -25,6 +26,7 @@ export function App() {
   const [journalHistory, setJournalHistory] = useState<JournalEntry[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showModels, setShowModels] = useState(false);
   const [aiMode, setAiMode] = useState<AiMode>('local');
   const [hardwareInfo, setHardwareInfo] = useState<HardwareInfo>({
     tier: 'tier1_accel',
@@ -159,6 +161,23 @@ export function App() {
           </div>
 
           <div
+            onClick={() => setShowModels(!showModels)}
+            style={{
+              cursor: 'pointer',
+              paddingTop: 6,
+              paddingBottom: 6,
+              paddingLeft: 12,
+              paddingRight: 12,
+              backgroundColor: '#18181b',
+              borderWidth: 1,
+              borderColor: '#27272a',
+              borderRadius: 8,
+            }}
+          >
+            <text style={{ fontSize: 12, color: '#e4e4e7' }}>🧠 Models</text>
+          </div>
+
+          <div
             onClick={() => setShowSettings(!showSettings)}
             style={{
               cursor: 'pointer',
@@ -268,7 +287,23 @@ export function App() {
               onModeChange={setAiMode}
               pgxConfig={bridge.getPgxClient().getConfig()}
               onClose={() => setShowSettings(false)}
+              onOpenModels={() => setShowModels(true)}
             />
+          </div>
+        )}
+
+        {/* Neural Models Manager Modal */}
+        {showModels && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 20,
+              width: '100%',
+              display: 'flex',
+              justifyContent: 'center',
+            }}
+          >
+            <ModelManagerModal onClose={() => setShowModels(false)} />
           </div>
         )}
       </div>

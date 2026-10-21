@@ -6,6 +6,7 @@ interface SettingsModalProps {
   onModeChange: (mode: AiMode) => void;
   pgxConfig: EphemeralPgxConfig;
   onClose: () => void;
+  onOpenModels?: () => void;
 }
 
 export function SettingsModal({
@@ -13,6 +14,7 @@ export function SettingsModal({
   onModeChange,
   pgxConfig,
   onClose,
+  onOpenModels,
 }: SettingsModalProps) {
   const [selectedMode, setSelectedMode] = useState<AiMode>(currentMode);
   const [enablePgxSandbox, setEnablePgxSandbox] = useState(true);
@@ -164,6 +166,38 @@ export function SettingsModal({
             </text>
           </div>
         </div>
+
+        {onOpenModels && (
+          <div
+            onClick={() => {
+              onClose();
+              onOpenModels();
+            }}
+            style={{
+              cursor: 'pointer',
+              marginTop: 6,
+              paddingTop: 6,
+              paddingBottom: 6,
+              paddingLeft: 10,
+              paddingRight: 10,
+              backgroundColor: '#1e293b',
+              borderWidth: 1,
+              borderColor: '#334155',
+              borderRadius: 6,
+              display: 'flex',
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <text style={{ fontSize: 11, color: '#94a3b8' }}>
+              Manage weights: MiniLM, Gemma, SmolLM2, SmolVLM2, Whisper
+            </text>
+            <text style={{ fontSize: 11, color: '#60a5fa', fontWeight: 'bold' }}>
+              Download / Manage Models ➔
+            </text>
+          </div>
+        )}
       </div>
 
       {/* fsearch & Trigram Acceleration */}

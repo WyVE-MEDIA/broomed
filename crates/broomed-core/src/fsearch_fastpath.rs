@@ -53,6 +53,10 @@ impl FSearchClient {
         Self::new(FSearchConfig::default())
     }
 
+    pub fn config(&self) -> &FSearchConfig {
+        &self.config
+    }
+
     /// Checks if the local fsearch service or socket is available.
     pub fn is_available(&self) -> bool {
         #[cfg(target_os = "macos")]
