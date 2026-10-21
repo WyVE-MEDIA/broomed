@@ -21,6 +21,7 @@ pub mod models;
 pub mod online;
 pub mod operation;
 pub mod orchestrator;
+pub mod rules_engine;
 pub mod search;
 pub mod secure_store;
 pub mod security;
