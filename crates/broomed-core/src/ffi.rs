@@ -101,6 +101,28 @@ pub extern "C" fn broomed_evaluate_rules(
     }
 }
 
+/// Checks disk presence and status of a neural model (safetensors/GGUF).
+#[no_mangle]
+pub extern "C" fn broomed_check_model_status(model_id: *const c_char) -> *mut c_char {
+    if model_id.is_null() {
+        return to_c_string("{\"status\":\"NotDownloaded\"}");
+    }
+    let id_str = unsafe { CStr::from_ptr(model_id).to_str().unwrap_or("") };
+    let mgr = crate::neural_loader::NeuralWeightsManager::default();
+    let status = mgr.check_status(id_str);
+    let json = serde_json::to_string(&status).unwrap_or_else(|_| "{\"status\":\"NotDownloaded\"}".to_string());
+    to_c_string(&json)
+}
+
+/// Lists all available neural model targets with metadata, download URLs, and expected sizes.
+#[no_mangle]
+pub extern "C" fn broomed_list_models() -> *mut c_char {
+    let mgr = crate::neural_loader::NeuralWeightsManager::default();
+    let list = mgr.list_targets();
+    let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+    to_c_string(&json)
+}
+
 /// Frees a string allocated and returned by broomed FFI functions.
 #[no_mangle]
 pub extern "C" fn broomed_string_free(ptr: *mut c_char) {
