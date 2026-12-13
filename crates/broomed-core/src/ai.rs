@@ -785,15 +785,11 @@ impl BundledLocalProvider {
             PathBuf::from("src-tauri/resources/models/all-MiniLM-L6-v2"),
             PathBuf::from("../resources/models/all-MiniLM-L6-v2"),
         ];
-        for p in candidates {
-            if p.join("model.safetensors").exists()
+        candidates.into_iter().find(|p| {
+            p.join("model.safetensors").exists()
                 && p.join("config.json").exists()
                 && p.join("tokenizer.json").exists()
-            {
-                return Some(p);
-            }
-        }
-        None
+        })
     }
 
     pub fn model_available(&self) -> bool {
@@ -817,7 +813,10 @@ impl BundledLocalProvider {
                 Some(arc)
             }
             Err(e) => {
-                tracing::warn!("bundled model load failed from {:?}: {e}, fallback heuristic", dir);
+                tracing::warn!(
+                    "bundled model load failed from {:?}: {e}, fallback heuristic",
+                    dir
+                );
                 None
             }
         }

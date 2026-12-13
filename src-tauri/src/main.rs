@@ -116,7 +116,7 @@ fn init_ai_mode() -> Mutex<AiModeConfig> {
 
 #[tauri::command]
 fn scan_directory_cmd(base: String, max_files: Option<usize>) -> Result<Vec<String>, String> {
-    bridge::scan_directory_py(&base, max_files.unwrap_or(10_000)).map_err(|e| e.to_string())
+    bridge::scan_directory(&base, max_files.unwrap_or(10_000)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -126,7 +126,6 @@ fn hash_file_cmd(path: String) -> Result<String, String> {
 
 #[tauri::command]
 fn parse_intent_cmd(text: String) -> String {
-    let _ = bridge::parse_intent_py(&text);
     format!("{:?}", intent::parse_intent(&text))
 }
 
@@ -506,6 +505,7 @@ pub struct TargetWindowInfo {
 }
 
 #[tauri::command]
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 fn track_target_window_cmd(x: i32, y: i32) -> Option<TargetWindowInfo> {
     #[cfg(target_os = "windows")]
     {

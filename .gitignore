@@ -102,3 +102,11 @@ logs/security/
 # Git bundle backups
 *.bundle
 
+# Model weights. The only copy that ships is src-tauri/resources/models,
+# which tauri.conf.json bundles; keep weights out of the repository root and
+# out of git unless a release actually needs to carry them.
+/resources/models/
+*.safetensors
+*.gguf
+*.onnx
+

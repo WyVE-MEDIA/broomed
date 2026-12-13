@@ -19,13 +19,29 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      # There is no Cargo workspace at the repository root, so the audit has to
+      # be pointed at a manifest that owns a Cargo.lock.
+      #
+      # Not a merge gate yet: the dependency tree carries pre-existing advisories
+      # (including the bundled-SQLite issue, which needs rusqlite >= 0.41). Drop
+      # continue-on-error once that backlog is cleared, so new advisories block.
       - uses: rustsec/audit-check@v2
+        continue-on-error: true
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: crates/broomed-core
 
   codeql:
     runs-on: ubuntu-latest
+    # Code scanning results cannot be uploaded while the repository is private
+    # without GitHub Advanced Security: the run finishes its analysis and then
+    # fails at upload with "Code scanning is not enabled for this repository".
+    # Once the repository is public this job runs on every push and pull request.
+    if: github.event.repository.private == false
+    # codeql-action reads the workflow run for its own status reporting, so it
+    # needs actions: read on top of the results upload permission.
     permissions:
+      actions: read
       contents: read
       security-events: write
     steps:

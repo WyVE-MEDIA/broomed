@@ -4,11 +4,11 @@
 //! atomic staging via temporary files, streaming BLAKE3 verification, idle unload,
 //! and automatic corruption recovery.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::PathBuf;
-use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
 use crate::models::model_base_dir;
@@ -36,9 +36,18 @@ pub struct ModelDownloadTarget {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum ModelStatus {
     NotDownloaded,
-    Downloading { progress: f32, downloaded: u64, total: u64 },
-    Ready { path: String, size_bytes: u64 },
-    Corrupted { reason: String },
+    Downloading {
+        progress: f32,
+        downloaded: u64,
+        total: u64,
+    },
+    Ready {
+        path: String,
+        size_bytes: u64,
+    },
+    Corrupted {
+        reason: String,
+    },
 }
 
 pub struct NeuralWeightsManager {
@@ -134,9 +143,10 @@ impl Default for NeuralWeightsManager {
 
 impl NeuralWeightsManager {
     pub fn new(base_dir: PathBuf) -> Self {
-        let mut s = Self::default();
-        s.base_dir = base_dir;
-        s
+        Self {
+            base_dir,
+            ..Self::default()
+        }
     }
 
     pub fn get_target(&self, id: &str) -> Option<&ModelDownloadTarget> {
@@ -158,12 +168,15 @@ impl NeuralWeightsManager {
         let model_dir = self.base_dir.join(id);
         let model_path = model_dir.join(&target.filename);
 
-        // Check embedded resources/models fallback
-        let resources_path = PathBuf::from("resources/models").join(id).join(&target.filename);
+        // Fall back to a copy bundled in the desktop shell's resources, which
+        // is where tauri.conf.json ships the weights (see ai::resolve_model_dir).
+        let bundled = PathBuf::from("src-tauri/resources/models")
+            .join(id)
+            .join(&target.filename);
         let final_path = if model_path.exists() {
             Some(model_path)
-        } else if resources_path.exists() {
-            Some(resources_path)
+        } else if bundled.exists() {
+            Some(bundled)
         } else {
             None
         };
@@ -216,7 +229,8 @@ impl NeuralWeightsManager {
 
         // Write to temp file
         let mut f = File::create(&tmp_path).map_err(|e| CoreError::Io(e.to_string()))?;
-        f.write_all(data).map_err(|e| CoreError::Io(e.to_string()))?;
+        f.write_all(data)
+            .map_err(|e| CoreError::Io(e.to_string()))?;
         f.sync_all().map_err(|e| CoreError::Io(e.to_string()))?;
         drop(f);
 
@@ -259,7 +273,8 @@ mod tests {
 
     #[test]
     fn test_atomic_weights_install_and_status() {
-        let temp_dir = std::env::temp_dir().join(format!("broomed_neural_test_{}", std::process::id()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("broomed_neural_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp_dir);
 
         let mgr = NeuralWeightsManager::new(temp_dir.clone());
@@ -268,7 +283,9 @@ mod tests {
 
         // Install synthetic weights
         let data = b"GGUF_MOCK_HEADER_BYTES_360M";
-        let path = mgr.install_weights_atomically("smollm2-360m", data, None).unwrap();
+        let path = mgr
+            .install_weights_atomically("smollm2-360m", data, None)
+            .unwrap();
         assert!(path.exists());
 
         let status_after = mgr.check_status("smollm2-360m");

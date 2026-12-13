@@ -1530,6 +1530,11 @@
 
   // ─── Click Outside to Close ──────────────────────────────────
   document.addEventListener("click", (e) => {
+    // Clicks inside the widget's own panels switch flyouts themselves; without
+    // this the click that opens a flyout also dismisses it.
+    if (e.target.closest && e.target.closest("#widget-controls, .widget-context-menu, .widget-settings-flyout, .widget-plan-drawer")) {
+      return;
+    }
     if (activeFlyoutMode === "context-menu" && widgetContextMenu && !widgetContextMenu.contains(e.target) && !mascotRegion.contains(e.target)) {
       closeAllFlyouts();
     } else if (activeFlyoutMode === "drawer" && widgetPlanDrawer && !widgetPlanDrawer.contains(e.target) && !mascotRegion.contains(e.target)) {

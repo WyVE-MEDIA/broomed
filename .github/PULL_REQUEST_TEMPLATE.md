@@ -1,31 +1,19 @@
-## Description
-Please include a summary of the change and which issue is fixed. Please also include relevant motivation and context.
+## What this changes
 
-Fixes # (issue)
+<!-- One or two sentences. Link the issue this closes, if there is one. -->
 
-## Type of change
+Fixes #
 
-Please delete options that are not relevant.
+## How it was tested
 
-- [ ] Bug fix (non-breaking change which fixes an issue)
-- [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] This change requires a documentation update
+- [ ] `crates/broomed-core`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+      `cargo test`
+- [ ] `src-tauri`: `cargo check --all-targets`
+- [ ] `gpuix` (only if you touched it): `bun run typecheck`, `bun test`
 
-## How Has This Been Tested?
+## Checklist
 
-Please describe the tests that you ran to verify your changes. Provide instructions so we can reproduce. Please also list any relevant details for your test configuration.
-
-- [ ] Test A
-- [ ] Test B
-
-## Checklist:
-
-- [ ] My code follows the style guidelines of this project
-- [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I have made corresponding changes to the documentation
-- [ ] My changes generate no new warnings
-- [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] New and existing unit tests pass locally with my changes
-- [ ] Any dependent changes have been merged and published in downstream modules
+- [ ] Behaviour change is described above, and any filesystem operation involved still goes through
+      `security::validate_path` and the journal
+- [ ] No model weights, build output or editor/agent files added to the commit
+- [ ] Docs updated if a command, path or config key changed

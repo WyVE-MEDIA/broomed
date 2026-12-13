@@ -80,7 +80,13 @@ impl EphemeralPgxClient {
         // Sanitize token: only alphanumeric, underscore, and hyphens permitted
         let safe_token: String = raw_token
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
 
         let database_name = format!("tdl_{}__{}", self.config.base_template, safe_token);
@@ -165,9 +171,9 @@ mod tests {
             branch.database_name,
             "tdl_broomed_agent_template__agent_turn_42"
         );
-        assert!(branch
-            .connection_string
-            .contains("postgresql://postgres@127.0.0.1:5432/tdl_broomed_agent_template__agent_turn_42"));
+        assert!(branch.connection_string.contains(
+            "postgresql://postgres@127.0.0.1:5432/tdl_broomed_agent_template__agent_turn_42"
+        ));
     }
 
     #[test]

@@ -1,20 +1,21 @@
 ---
 name: Feature request
-about: Suggest an idea for this project
+about: Suggest what Broomed should do differently
 title: "[FEATURE] "
 labels: enhancement
 assignees: ''
-
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+**The problem**
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+What are you trying to get done, and where does Broomed get in the way? A concrete example
+folder and file set is more useful than an abstract description.
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+**What you would like it to do**
 
-**Additional context**
-Add any other context or screenshots about the feature request here.
+
+**Alternatives you considered**
+
+Including anything Broomed already does that is close.
+
+**Anything else**

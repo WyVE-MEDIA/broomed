@@ -3,9 +3,9 @@
 //! Provides a sub-millisecond whole-disk search fast-path on macOS via Unix socket
 //! or CLI interface, with seamless cross-platform fallback for Windows and Linux.
 
-use std::path::PathBuf;
-use serde::{Deserialize, Serialize};
 use crate::error::CoreError;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FSearchConfig {

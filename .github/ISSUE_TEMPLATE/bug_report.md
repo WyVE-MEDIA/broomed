@@ -1,31 +1,32 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Something in Broomed did the wrong thing
 title: "[BUG] "
 labels: bug
 assignees: ''
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened**
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+**What you expected**
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
 
-**Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Python Version: [e.g. 3.11.0]
- - Version of Local-File-Organizer [e.g. 2.0.0-beta.1]
+**Steps to reproduce**
+1.
+2.
+3.
 
-**Additional context**
-Add any other context about the problem here.
+**Setup**
+- Broomed version (bottom of the Settings panel, or `0.1.0` from `src-tauri/tauri.conf.json`):
+- OS and version (e.g. Windows 11 24H2, macOS 15.2, Ubuntu 24.04):
+- Installed from (a release bundle, or built from source):
+- Source folder you were organizing (type of files, roughly how many):
+
+**Output / logs**
+
+Broomed does not write a log file yet. If you built from source, paste the terminal output from
+`cargo run --manifest-path src-tauri/Cargo.toml` around the failure. Screenshots of the widget,
+plan card or plan inspector help a lot.
+
+**Anything else**
