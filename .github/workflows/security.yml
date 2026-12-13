@@ -33,6 +33,11 @@ jobs:
 
   codeql:
     runs-on: ubuntu-latest
+    # Code scanning results cannot be uploaded while the repository is private
+    # without GitHub Advanced Security: the run finishes its analysis and then
+    # fails at upload with "Code scanning is not enabled for this repository".
+    # Once the repository is public this job runs on every push and pull request.
+    if: github.event.repository.private == false
     # codeql-action reads the workflow run for its own status reporting, so it
     # needs actions: read on top of the results upload permission.
     permissions:
