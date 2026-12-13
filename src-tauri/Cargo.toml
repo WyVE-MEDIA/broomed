@@ -3,9 +3,11 @@ name = "broomed"
 version = "0.1.0"
 edition = "2021"
 description = "Broomed desktop shell (Tauri) reusing broomed-core"
-authors = ["Broomed"]
-license = "MIT OR Apache-2.0"
-repository = "https://github.com/broomed/broomed"
+authors = ["Vishan Dey"]
+license = "MIT"
+repository = "https://github.com/warhammered/broomed"
+homepage = "https://broomed.app"
+readme = "../README.md"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -1,6 +1,12 @@
 {
   "name": "broomed-gpuix",
   "version": "0.1.0",
+  "description": "Broomed desktop UI — React + TypeScript on the GPUIX (GPUI) renderer",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/warhammered/broomed.git"
+  },
   "private": true,
   "type": "module",
   "scripts": {
