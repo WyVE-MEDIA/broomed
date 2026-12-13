@@ -5,7 +5,8 @@ reversibly. A Rust core does the filesystem work; a small always-on-top Tauri wi
 interface.
 
 > **Status:** early alpha (0.1.0). No tagged release or installer yet — build it from source.
-> **Licence:** MIT · **Platforms:** Windows (primary), macOS and Linux (works, less tested)
+> **Licence:** MIT · **Platforms:** Windows (what it is built and used on); macOS and Linux compile
+> and bundle, but have not been exercised by the maintainers
 
 ![The Broomed widget with a prompt bar open](docs/screenshots/prompt-bar.png)
 

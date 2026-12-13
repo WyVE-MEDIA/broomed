@@ -12,7 +12,7 @@ Key primitives in `crates/broomed-core`:
 - **`hash`** (`crates/broomed-core/src/hash.rs`) — BLAKE3 hashing for post-copy verification.
 - **`watcher::WatchConfig`** (`crates/broomed-core/src/watcher.rs`) — `should_ignore` enforces `excluded` prefixes and restricts events to `watched` roots when configured.
 
-The Tauri shell (`src-tauri/src/main.rs`) exposes only narrow commands (`scan_directory`, `hash_file`, `parse_intent`, `mascot_state`) and performs no filesystem writes itself.
+The Tauri shell (`src-tauri/src/main.rs`) is a thin IPC layer. Its commands hand every filesystem change to `broomed-core` planning and execution (`plan_organize`, `execute_plan`, `undo_last`), so the widget can never ask for an arbitrary write: destination paths are re-validated with `security::validate_path` and no-overwrite checks at execution time. Shell-side commands that do not touch the disk are limited to scanning, hashing, intent parsing and mascot state.
 
 No Python-specific hardening remains — the legacy stack was removed.
 
