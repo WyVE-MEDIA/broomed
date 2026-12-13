@@ -505,6 +505,7 @@ pub struct TargetWindowInfo {
 }
 
 #[tauri::command]
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
 fn track_target_window_cmd(x: i32, y: i32) -> Option<TargetWindowInfo> {
     #[cfg(target_os = "windows")]
     {
