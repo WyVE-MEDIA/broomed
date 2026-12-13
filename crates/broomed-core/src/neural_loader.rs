@@ -168,14 +168,15 @@ impl NeuralWeightsManager {
         let model_dir = self.base_dir.join(id);
         let model_path = model_dir.join(&target.filename);
 
-        // Check embedded resources/models fallback
-        let resources_path = PathBuf::from("resources/models")
+        // Fall back to a copy bundled in the desktop shell's resources, which
+        // is where tauri.conf.json ships the weights (see ai::resolve_model_dir).
+        let bundled = PathBuf::from("src-tauri/resources/models")
             .join(id)
             .join(&target.filename);
         let final_path = if model_path.exists() {
             Some(model_path)
-        } else if resources_path.exists() {
-            Some(resources_path)
+        } else if bundled.exists() {
+            Some(bundled)
         } else {
             None
         };
