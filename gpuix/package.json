@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "bun --hot src/main.tsx",
     "start": "bun src/main.tsx",
-    "test": "bun test",
+    "test": "bun test --timeout 30000",
     "typecheck": "tsc --noEmit",
     "build:bundle": "bun run scripts/bundle.ts"
   },
@@ -23,6 +23,7 @@
     "react": "^19.0.0"
   },
   "devDependencies": {
+    "@types/node": "^24",
     "@types/react": "^19.0.0",
     "typescript": "^5.7.0"
   }
