@@ -17,9 +17,16 @@ pub extern "C" fn broomed_version() -> *const c_char {
 }
 
 /// Recursively scans a directory with a safety budget and returns a JSON array of paths.
-/// Caller must free returned pointer with `broomed_string_free`.
+///
+/// # Safety
+///
+/// `base_path` must be null or a valid NUL-terminated string. The returned pointer owns a
+/// heap string and must be released with [`broomed_string_free`].
 #[no_mangle]
-pub extern "C" fn broomed_scan_directory(base_path: *const c_char, max_files: usize) -> *mut c_char {
+pub unsafe extern "C" fn broomed_scan_directory(
+    base_path: *const c_char,
+    max_files: usize,
+) -> *mut c_char {
     if base_path.is_null() {
         return to_c_string("[]");
     }
@@ -40,8 +47,13 @@ pub extern "C" fn broomed_scan_directory(base_path: *const c_char, max_files: us
 }
 
 /// Computes BLAKE3 hash of a file path. Returns hex string or empty string on error.
+///
+/// # Safety
+///
+/// `path` must be null or a valid NUL-terminated string. The returned pointer must be
+/// released with [`broomed_string_free`].
 #[no_mangle]
-pub extern "C" fn broomed_hash_file(path: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn broomed_hash_file(path: *const c_char) -> *mut c_char {
     if path.is_null() {
         return to_c_string("");
     }
@@ -58,8 +70,13 @@ pub extern "C" fn broomed_hash_file(path: *const c_char) -> *mut c_char {
 }
 
 /// Parses natural language intent into debug representation.
+///
+/// # Safety
+///
+/// `text` must be null or a valid NUL-terminated string. The returned pointer must be
+/// released with [`broomed_string_free`].
 #[no_mangle]
-pub extern "C" fn broomed_parse_intent(text: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn broomed_parse_intent(text: *const c_char) -> *mut c_char {
     if text.is_null() {
         return to_c_string("Unknown");
     }
@@ -74,8 +91,13 @@ pub extern "C" fn broomed_parse_intent(text: *const c_char) -> *mut c_char {
 }
 
 /// Evaluates a file against default organizational rules and returns rule match JSON if any.
+///
+/// # Safety
+///
+/// `base_dir`, `path` and `mime_type` must be null or valid NUL-terminated strings. The
+/// returned pointer must be released with [`broomed_string_free`].
 #[no_mangle]
-pub extern "C" fn broomed_evaluate_rules(
+pub unsafe extern "C" fn broomed_evaluate_rules(
     base_dir: *const c_char,
     path: *const c_char,
     size_bytes: u64,
@@ -102,15 +124,21 @@ pub extern "C" fn broomed_evaluate_rules(
 }
 
 /// Checks disk presence and status of a neural model (safetensors/GGUF).
+///
+/// # Safety
+///
+/// `model_id` must be null or a valid NUL-terminated string. The returned pointer must be
+/// released with [`broomed_string_free`].
 #[no_mangle]
-pub extern "C" fn broomed_check_model_status(model_id: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn broomed_check_model_status(model_id: *const c_char) -> *mut c_char {
     if model_id.is_null() {
         return to_c_string("{\"status\":\"NotDownloaded\"}");
     }
     let id_str = unsafe { CStr::from_ptr(model_id).to_str().unwrap_or("") };
     let mgr = crate::neural_loader::NeuralWeightsManager::default();
     let status = mgr.check_status(id_str);
-    let json = serde_json::to_string(&status).unwrap_or_else(|_| "{\"status\":\"NotDownloaded\"}".to_string());
+    let json = serde_json::to_string(&status)
+        .unwrap_or_else(|_| "{\"status\":\"NotDownloaded\"}".to_string());
     to_c_string(&json)
 }
 
@@ -124,8 +152,13 @@ pub extern "C" fn broomed_list_models() -> *mut c_char {
 }
 
 /// Frees a string allocated and returned by broomed FFI functions.
+///
+/// # Safety
+///
+/// `ptr` must be a pointer returned by one of this module's functions and must not be
+/// freed twice or used afterwards.
 #[no_mangle]
-pub extern "C" fn broomed_string_free(ptr: *mut c_char) {
+pub unsafe extern "C" fn broomed_string_free(ptr: *mut c_char) {
     if !ptr.is_null() {
         unsafe {
             let _ = CString::from_raw(ptr);
@@ -152,11 +185,11 @@ mod tests {
     #[test]
     fn test_scan_directory_ffi() {
         let base = CString::new(env!("CARGO_MANIFEST_DIR")).unwrap();
-        let ptr = broomed_scan_directory(base.as_ptr(), 100);
+        let ptr = unsafe { broomed_scan_directory(base.as_ptr(), 100) };
         assert!(!ptr.is_null());
         let s = unsafe { CStr::from_ptr(ptr).to_str().unwrap() };
         assert!(s.starts_with('['));
-        broomed_string_free(ptr);
+        unsafe { broomed_string_free(ptr) };
     }
 
     #[test]
@@ -164,10 +197,11 @@ mod tests {
         let base = CString::new("/test").unwrap();
         let path = CString::new("/test/Screenshot 2026.png").unwrap();
         let mime = CString::new("image/png").unwrap();
-        let ptr = broomed_evaluate_rules(base.as_ptr(), path.as_ptr(), 1024, mime.as_ptr());
+        let ptr =
+            unsafe { broomed_evaluate_rules(base.as_ptr(), path.as_ptr(), 1024, mime.as_ptr()) };
         assert!(!ptr.is_null());
         let s = unsafe { CStr::from_ptr(ptr).to_str().unwrap() };
         assert!(s.contains("Screenshots"));
-        broomed_string_free(ptr);
+        unsafe { broomed_string_free(ptr) };
     }
 }

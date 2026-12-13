@@ -3,8 +3,8 @@
 //! Evaluates pattern matches, extensions, size thresholds, and metadata in sub-microseconds,
 //! allowing instant deterministic organization passes without LLM invocation.
 
-use std::path::Path;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum RuleCondition {
@@ -25,7 +25,8 @@ impl RuleCondition {
             RuleCondition::ExtensionIn(exts) => {
                 if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
                     let ext_lower = ext.to_lowercase();
-                    exts.iter().any(|target| target.eq_ignore_ascii_case(&ext_lower))
+                    exts.iter()
+                        .any(|target| target.eq_ignore_ascii_case(&ext_lower))
                 } else {
                     false
                 }
@@ -195,7 +196,7 @@ impl RuleEngine {
     pub fn add_rule(&mut self, rule: OrganizationRule) {
         self.rules.push(rule);
         // Keep sorted by descending priority
-        self.rules.sort_by(|a, b| b.priority.cmp(&a.priority));
+        self.rules.sort_by_key(|r| std::cmp::Reverse(r.priority));
     }
 
     /// Evaluates path against rules in priority order.
@@ -211,7 +212,8 @@ impl RuleEngine {
 
         for rule in &self.rules {
             if rule.evaluates_true(path, size_bytes, mime_type) {
-                let suggested_destination = format!("{}/{}/{}", base_dir, rule.action.target_folder, filename);
+                let suggested_destination =
+                    format!("{}/{}/{}", base_dir, rule.action.target_folder, filename);
                 return Some(RuleMatch {
                     rule_id: rule.id.clone(),
                     rule_name: rule.name.clone(),

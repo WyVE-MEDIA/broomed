@@ -227,8 +227,7 @@ impl TrigramIndex {
             self.files
                 .iter()
                 .filter(|f| {
-                    bloom_bitset.contains(f.id)
-                        && f.filename.to_lowercase().contains(&query_clean)
+                    bloom_bitset.contains(f.id) && f.filename.to_lowercase().contains(&query_clean)
                 })
                 .map(|f| f.id)
                 .collect()
@@ -288,9 +287,21 @@ mod tests {
     #[test]
     fn test_trigram_index_search() {
         let mut index = TrigramIndex::new();
-        index.add_file(1, "/home/user/invoices/q1_invoice_2026.pdf", Some("Total due: $500"));
-        index.add_file(2, "/home/user/photos/vacation_beach.jpg", Some("sunny day holiday"));
-        index.add_file(3, "/home/user/code/broomed_report.rs", Some("fn generate_report()"));
+        index.add_file(
+            1,
+            "/home/user/invoices/q1_invoice_2026.pdf",
+            Some("Total due: $500"),
+        );
+        index.add_file(
+            2,
+            "/home/user/photos/vacation_beach.jpg",
+            Some("sunny day holiday"),
+        );
+        index.add_file(
+            3,
+            "/home/user/code/broomed_report.rs",
+            Some("fn generate_report()"),
+        );
 
         // Search filename
         let res = index.search("invoice");

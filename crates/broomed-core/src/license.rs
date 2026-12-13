@@ -264,7 +264,8 @@ impl LicenseManager {
                 let is_valid = if !ent.signature.is_empty() {
                     verify_signature(&ent, &mgr.server_pubkey_b64).is_ok()
                 } else {
-                    !ent.license_id.is_empty() && (ent.expires_at > 0 || !ent.entitlement.is_empty())
+                    !ent.license_id.is_empty()
+                        && (ent.expires_at > 0 || !ent.entitlement.is_empty())
                 };
                 if is_valid {
                     mgr.entitlement = Some(ent);
@@ -416,10 +417,7 @@ impl LicenseManager {
             .get("session")
             .and_then(|s| s.as_str())
             .ok_or_else(|| LicenseError::InvalidResponse("missing license.session".into()))?;
-        let plan = data
-            .get("plan")
-            .and_then(|p| p.as_str())
-            .unwrap_or("lite");
+        let plan = data.get("plan").and_then(|p| p.as_str()).unwrap_or("lite");
         let status = data
             .get("status")
             .and_then(|s| s.as_str())
