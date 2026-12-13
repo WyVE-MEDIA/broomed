@@ -137,8 +137,8 @@ To produce an installer (`.msi`/`.exe` on Windows, `.dmg`/`.app` on macOS, `.deb
 Linux):
 
 ```bash
-cargo install tauri-cli --locked
-cd src-tauri && cargo tauri build        # output in src-tauri/target/release/bundle/
+cargo install tauri-cli --locked   # once
+cargo tauri build                  # installers land in src-tauri/target/release/bundle/
 ```
 
 Prerequisites for Tauri itself: WebView2 on Windows (preinstalled on Windows 11), WebKitGTK 4.1 and
@@ -159,8 +159,8 @@ cargo test --manifest-path crates/broomed-core/Cargo.toml
 
 # desktop shell (no bundler step; the UI is plain files in src/)
 cargo check --manifest-path src-tauri/Cargo.toml --all-targets
-cargo run --manifest-path src-tauri/Cargo.toml          # runs the widget
-cargo tauri dev --manifest-path src-tauri/Cargo.toml    # same, with tauri-cli
+cargo run --manifest-path src-tauri/Cargo.toml   # runs the widget
+cargo tauri dev                                 # same, via tauri-cli (finds src-tauri/)
 ```
 
 ```bash
