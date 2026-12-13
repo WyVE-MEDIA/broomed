@@ -1,212 +1,230 @@
-# Broomed — The local-first AI file organizer.
+# Broomed — the local-first AI file organizer
 
-Broomed organizes messy directories into clean, explainable structures — locally, safely, and reversibly. A Rust core does the filesystem work; a Tauri shell provides the native desktop UI.
+Broomed organizes messy folders into a clean, explainable structure — locally, safely, and
+reversibly. A Rust core does the filesystem work; a small always-on-top Tauri widget is the
+interface.
 
-> **Version:** 0.1.0 · **License:** MIT OR Apache-2.0 · **Platforms:** Windows, macOS, Linux
+> **Status:** early alpha (0.1.0). No tagged release or installer yet — build it from source.
+> **Licence:** MIT · **Platforms:** Windows (primary), macOS and Linux (works, less tested)
 
-## What Broomed Does
+![The Broomed widget with a prompt bar open](docs/screenshots/prompt-bar.png)
 
-- **Scans** a source directory with a budgeted, symlink-safe walk.
-- **Classifies** files by content, name, and context (local inference or optional cloud provider).
-- **Plans** moves/copies/renames as explicit, previewable operations — never implicit bulk renames.
-- **Executes** atomically with hash verification and a journaled history so every change can be undone.
-- **Learns** lightweight preferences without exfiltrating file contents.
+_Type what you want in plain language and Broomed finds the folder and proposes a plan._
 
-Typical flow: pick a source folder → preview the plan → execute → undo if needed. No daemon required, no cloud required.
+![A plan waiting for approval](docs/screenshots/plan-ready.png)
 
-## Core Principles
+_Nothing moves until you say so: the widget shows how many operations a plan contains._
 
-- **Local-first** — works offline; network is opt-in per provider.
-- **Privacy by default** — file contents stay on device; cloud providers only used when you configure them.
-- **Safe filesystem ops** — path validation, symlink protection, protected-directory checks, bounded traversal.
-- **Explainable** — every operation has a reason and confidence; plans are inspectable before execution.
-- **Reversible** — journaled history with undo; no overwrites.
-- **Cross-platform** — Tauri bundle targets `all` (Windows, macOS, Linux).
-- **AI-assisted, not dependent** — heuristics + hashing work without a model; AI improves suggestions.
-- **Minimal desktop** — small native window, no Electron, no background services unless you run the watcher.
+![The plan inspector listing every planned move with its reason](docs/screenshots/plan-inspector.png)
+
+_The plan inspector — every file, its destination and why, individually toggleable before you execute._
+
+![Settings: local AI engine and optional bring-your-own-key](docs/screenshots/settings.png)
+
+_Settings: local embeddings run by default; a cloud or local provider key is optional._
+
+<sub>The screenshots are the real widget frontend (`src/widget.html`) rendered in Chromium at 2×
+with the bundled mascot art. The plan rows come from the widget's built-in demo data because the
+screenshots were taken outside the Tauri runtime.</sub>
+
+## What Broomed does
+
+- **Scans** a source folder with a budgeted, symlink-safe walk.
+- **Classifies** files from their metadata, name and — when the bundled model is available —
+  content embeddings.
+- **Plans** moves, copies and renames as explicit, previewable operations. Never a bulk rename you
+  did not see first.
+- **Executes** with hash verification and a journal, so every plan can be undone.
+- **Stays local**: no daemon, no account, no network call unless you configure a cloud provider.
+
+Typical flow: pick a folder → read the plan → execute → undo if you change your mind.
+
+## Core principles
+
+- **Local-first** — works offline; network access is opt-in per provider.
+- **Privacy by default** — file contents stay on the device.
+- **Safe filesystem operations** — path validation, symlink protection, protected-directory checks,
+  bounded traversal, no overwrites.
+- **Explainable** — every operation carries a reason and a confidence.
+- **Reversible** — journaled history with undo.
+- **AI-assisted, not AI-dependent** — heuristics and hashing work with no model at all.
 
 ## Architecture
 
-```
-GPUIX Desktop Shell (broomed-app/gpuix)
-  └─ Native GPU UI  (React 19 + TypeScript on Zed GPUI graphics engine, zero WebView2)
-       └─ Broomed Core Bridge (IPC / CLI / Ephemeral PGX sandbox)
-            └─ Broomed Core (crates/broomed-core)
-                 ├─ filesystem  — SafeWalk, TraversalBudget (crates/broomed-core/src/fs.rs)
-                 ├─ indexing    — walk + metadata, hash (hash.rs, db.rs)
-                 ├─ classification — intent parsing (intent.rs), AI task routing (ai.rs)
-                 ├─ organization — plan_move / execute / copy_recursively (operation.rs)
-                 ├─ safety      — validate_path, protected-dir checks (security.rs)
-                 ├─ history     — SQLite journal, record / undo (operation.rs::Journal, db.rs)
-                 ├─ ephemeral_pgx — copy-on-write PGX database branching for agents (ephemeral_pgx.rs)
-                 └─ Embedded AI — hardware (hardware.rs), model manager (models.rs),
-                                  engines (engines.rs: Embedding/Text/Vision/Audio/OCR/Media),
-                                  orchestrator (orchestrator.rs), analysis (analysis.rs),
-                                  cache (cache.rs), search (search.rs), watcher (watcher.rs)
-```
-
-Actual crate layout (`crates/broomed-core/src`): `ai`, `analysis`, `bench`, `bridge`, `cache`, `db`, `device`, `engines`, `ephemeral_pgx`, `error`, `ffi`, `fs`, `fsearch_fastpath`, `hardware`, `hash`, `integration_tests`, `intent`, `license`, `mascot`, `mode`, `models`, `online`, `operation`, `orchestrator`, `rules_engine`, `search`, `secure_store`, `security`, `trigram_index`, `types`, `watcher`.
-
-Data flow: `SafeWalk` → `hash`/`fs` metadata → `orchestrator::Orchestrator::analyze` (deterministic metadata → decides minimal AI specialists → invoke only needed engine) → `engines` (Embedding/TextReasoning/Vision/Audio/OCR/Media, all lazily loaded, CPU-only fallback) → `analysis::FileAnalysis` (normalized, hash+model-version cache key) → `operation::plan_move` (validates src/dst under base, rejects existing dst) → `operation::execute` (rename with cross-device copy+hash-verify fallback, `create_dir_all` for parents) → `Journal::record` → `Journal::undo` (reverse rename with same verification).
-
-## AI (Embedded, Offline)
-
-Broomed is an AI application, not an AI client. No Ollama, LM Studio, Python, Docker, or local server is required.
+What actually ships today is the Tauri shell plus a plain HTML/CSS/JS frontend. `src-tauri/tauri.conf.json`
+points `frontendDist` at `../src`, so the widget (`src/widget.html`) and the target overlay
+(`src/overlay.html`) are loaded straight off disk — there is no frontend bundler in the build.
 
 ```
-Install Broomed → Launch → Hardware detection → Embedded AI ready → Scan & organize
+src-tauri/               Tauri 2 desktop shell (Rust binary "broomed")
+  ├─ src/main.rs         IPC commands + window/drag/overlay plumbing
+  └─ ../src              widget.html, overlay.html, widget.css, widget.js (no bundler)
+        │  #[tauri::command] IPC
+        ▼
+crates/broomed-core      Rust library: everything that touches the filesystem
+  ├─ fs.rs               SafeWalk, TraversalBudget
+  ├─ hash.rs             BLAKE3
+  ├─ security.rs         validate_path
+  ├─ operation.rs        plan_move / execute / Journal (SQLite)
+  ├─ db.rs, cache.rs     SQLite schema (migrations/0001_files_index.sql), analysis cache
+  ├─ orchestrator.rs     picks the smallest set of AI specialists per file
+  ├─ ai.rs, engines.rs   provider abstraction, candle BERT provider, heuristic stubs
+  ├─ models.rs, neural_loader.rs  model manifest, checksums, atomic install, status
+  └─ search.rs, trigram_index.rs, fsearch_fastpath.rs, rules_engine.rs, watcher.rs
 ```
 
-- **Embedded by default** — tiny quantized models managed by Broomed itself (`models.rs`): versioned manifests, BLAKE3 checksums, atomic updates, lazy loading, idle unload, corruption recovery. Models live separate from the binary so app updates ≠ model updates. Default payload target ~500–700 MB, no single model >300 MB.
-- **Model set** (initial candidates):
-  - `all-MiniLM-L6-v2` (384-dim, ~80 MB) — semantic embeddings (ONNX/candle) for search, similarity, duplicate & related-file discovery. Abstracted so another small encoder can replace it.
-  - `SmolLM2-360M-Instruct` (quantized Q4_K_M, ~220 MB) — structured classification/tags/reason via llama.cpp/GGUF, tiny reasoning engine.
-  - `SmolVLM2-256M-Video-Instruct` (~180 MB incl. projector) — image/video keyframe understanding; 500M kept as optional quality trade-off, not shipped by default.
-  - `Whisper tiny` (~75 MB) — audio transcription, invoked only when ID3/metadata insufficient.
-  - Tesseract (or small permissive OCR) + embedded FFmpeg — deterministic OCR/media probing, not LLM work.
-- **Orchestrated** (`orchestrator.rs`) — metadata/type/hash → deterministic analysis → decide minimal specialists (e.g. MP3 with ID3 skips Whisper, TXT skips vision/OCR, scanned PDF triggers OCR, video samples keyframes). Bounded concurrency, streaming extraction, hash+model-version cache.
-- **Provider abstraction** (`ai.rs`, `types::ProviderId`, `engines.rs`) keeps AI optional: `EmbeddingEngine`/`TextReasoningEngine`/`VisionEngine`/`AudioTranscriptionEngine`/`OcrEngine`/`MediaEngine` with heuristic stubs that work offline with zero models. Real GGUF/ONNX/whisper.cpp behind `local-ai` feature, lazily loaded.
-- **Optional cloud** (explicit opt-in, separate path) — set `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` in `.env` only if you opt in. Default path never contacts network, works fully offline after models cached. No telemetry, no file-content upload.
-- **Hardware tiers** (`hardware.rs`) — Tier0 (CPU-only, small models, concurrency 2) / Tier1 (CPU+accel) / Tier2 (GPU batching). CPU-only always works; GPU is opportunistic.
-- **Safety** — AI never touches filesystem. `AI → suggestion → validated operation plan → user preview → filesystem executor` with `security::validate_path`, protected-dir checks, and journaled undo authoritative.
+Data flow: `SafeWalk` → `hash` / metadata → `Orchestrator::analyze` (deterministic metadata first,
+then only the specialists it needs) → `analysis::FileAnalysis` → `operation::plan_move` →
+`operation::execute` (atomic rename, or copy → hash-verify → remove across devices) →
+`Journal::record` → `Journal::undo`.
+
+### `gpuix/` — an experimental second shell, not part of the build
+
+`gpuix/` is a separate React 19 + TypeScript UI that renders through
+[GPUIX](https://github.com/remorses/gpuix) (Zed's GPU renderer) on Bun instead of a WebView. It
+talks to `broomed-core` over `bun:ffi` and falls back to a simulator when the native library is not
+built.
+
+It is **not** wired into `tauri.conf.json`, not bundled into the app, and its model-download screen
+is still simulated. CI type-checks it and runs its unit tests so it does not rot, but treat it as a
+work in progress rather than a shippable interface. See [`gpuix/README.md`](gpuix/README.md).
+
+## AI
+
+Broomed is an AI application, not an AI client: no Ollama, LM Studio, Python, Docker or local server.
+
+- **Bundled today:** `all-MiniLM-L6-v2` (384-dim sentence embeddings, ~87 MB) ships inside
+  `src-tauri/resources/models/` and is loaded by `ai::BundledLocalProvider` with candle — it powers
+  similarity, duplicate detection and semantic search. Apache-2.0, see
+  [`THIRD_PARTY.md`](THIRD_PARTY.md).
+- **Declared, not downloaded yet:** `crates/broomed-core/src/neural_loader.rs` lists the models the
+  project intends to use (`SmolLM2-360M-Instruct`, `SmolVLM2-256M`, `Whisper tiny`, EmbeddingGemma)
+  with URLs, expected sizes and checksum slots, and `models.rs` implements manifest validation,
+  BLAKE3 checksums and atomic install. **Nothing fetches them over the network yet** — treat those
+  entries as the plan for the download pipeline, not as a feature.
+- **Routing** (`orchestrator.rs`): metadata and type first; only files that need more get the
+  embedding model. Cache key is file hash + model version.
+- **Optional cloud:** set a provider key in Settings (stored via `secure_store`, never written to a
+  config file) or export `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` in the environment for the dev path.
+  The default path never touches the network.
+- **No model?** Everything still works: `HeuristicFallback` classifies by extension and metadata.
 
 ## Safety
 
-- **Preview / dry-run** — `plan_move` validates before any I/O; UI previews the full operation list.
-- **Atomic moves** — `std::fs::rename` on same device; cross-device falls back to copy → hash-verify (BLAKE3/SHA) → remove source.
-- **No overwrites** — `plan_move` and `execute` reject if destination exists; undone operations check the same.
-- **Path validation** (`security::validate_path`) — rejects `..`, absolute escapes, empty/NUL paths; base is `canonicalize`d first.
-- **Symlink protection** — `SafeWalk` (`follow_symlinks: false` by default), no symlink following in `copy_recursively`; traversal budget caps `max_files`/`max_depth`.
-- **Protected directories** — watcher/config `excluded` list honored; `WatchConfig::should_ignore` skips excluded prefixes.
-- **Rollback** — `Journal` stores every operation in SQLite (`crates/broomed-core/migrations`); `undo` reverses dst→src with parent recreation and hash check, then marks `status = 'undone'`.
+- **Preview** — `plan_move` validates before any I/O; the widget shows the full operation list.
+- **Atomic moves** — `std::fs::rename` on the same device; across devices it copies, verifies the
+  BLAKE3 hash, then removes the source.
+- **No overwrites** — planning and execution reject an existing destination.
+- **Path validation** — `security::validate_path` rejects empty/NUL paths and `..` escapes from a
+  canonicalized base.
+- **Symlinks** — not followed (`follow_symlinks: false`), no symlink traversal in recursive copies,
+  and traversal is capped by file count and depth.
+- **Undo** — every operation is journaled in SQLite with the hash it verified, and `undo` reverses
+  the move under the same checks.
 
-## Installation
+## Install
 
-Prebuilt bundles are produced by Tauri (`src-tauri/tauri.conf.json` → `bundle.targets = "all"`):
+There are no published installers yet. Build from source:
 
-| Platform | Artifact (from `tauri build`) |
-|----------|-------------------------------|
-| Windows  | `.msi` / `.exe` (NSIS)       |
-| macOS    | `.app` / `.dmg`              |
-| Linux    | `.deb` / `.AppImage`         |
+```bash
+git clone https://github.com/warhammered/broomed.git
+cd broomed
+cargo build --release --manifest-path src-tauri/Cargo.toml
+./src-tauri/target/release/broomed        # Windows: src-tauri\target\release\broomed.exe
+```
 
-Until releases are published, run from source (see Development). No Python, Docker, or `pip` required.
+To produce an installer (`.msi`/`.exe` on Windows, `.dmg`/`.app` on macOS, `.deb`/`.AppImage` on
+Linux):
+
+```bash
+cargo install tauri-cli --locked
+cd src-tauri && cargo tauri build        # output in src-tauri/target/release/bundle/
+```
+
+Prerequisites for Tauri itself: WebView2 on Windows (preinstalled on Windows 11), WebKitGTK 4.1 and
+its development headers on Linux, Xcode command line tools on macOS. See the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
 ## Development
 
-### Prerequisites
+Requirements: a Rust stable toolchain. Bun (1.2+) only if you work on `gpuix/`.
 
-- **Rust** stable toolchain (`rustup` + `cargo`) — required.
-- **Tauri prerequisites** per OS: WebView2 (Windows, usually present), WebKitGTK + dependencies on Linux, Xcode CLT on macOS. See [Tauri prerequisites](https://tauri.app/start/prerequisites/).
-- **Node / npm** — only if you add a frontend bundler; current `src-tauri` has no `beforeDevCommand`/`beforeBuildCommand` (pure Rust shell).
-
-### Working with the core
+There is no Cargo workspace at the repository root, so point each command at its manifest:
 
 ```bash
-# Check and test the core crate
-cargo check -p broomed-core
-cargo test -p broomed-core
-cargo clippy -p broomed-core -- -D warnings
+# core library
+cargo fmt --manifest-path crates/broomed-core/Cargo.toml --check
+cargo clippy --manifest-path crates/broomed-core/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path crates/broomed-core/Cargo.toml
 
-# Or from the crate directory
-cargo check --manifest-path crates/broomed-core/Cargo.toml
-cargo test  --manifest-path crates/broomed-core/Cargo.toml
+# desktop shell (no bundler step; the UI is plain files in src/)
+cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+cargo run --manifest-path src-tauri/Cargo.toml          # runs the widget
+cargo tauri dev --manifest-path src-tauri/Cargo.toml    # same, with tauri-cli
 ```
-
-### Working with the desktop shell
 
 ```bash
-# Install Tauri CLI if needed
-cargo install tauri-cli --locked
-
-# Dev run (opens the Tauri window)
-cargo tauri dev --manifest-path src-tauri/Cargo.toml
-# or: cargo run --manifest-path src-tauri/Cargo.toml  (without Tauri window chrome)
-
-# Production bundle (writes to src-tauri/target/release/bundle/)
-cargo tauri build --manifest-path src-tauri/Cargo.toml
+# experimental GPUIX shell
+cd gpuix
+bun install --frozen-lockfile
+bun run typecheck
+bun test
+bun run dev          # needs broomed-core built first for the native bridge
 ```
 
-### Environment
+### Environment overrides
 
-Embedded AI needs no configuration — launch and scan. For optional cloud or testing overrides:
+The app reads the process environment only — it does not load a `.env` file. For testing:
 
-```bash
-cp .env.example .env
-# edit .env — set OPENAI_API_KEY / ANTHROPIC_API_KEY only if you opt into cloud
-# BROOMED_MODEL_DIR, BROOMED_FORCE_GPU are for testing only
-```
+| Variable | Effect |
+|---|---|
+| `BROOMED_MODEL_DIR` | Look for model weights in this directory instead of the per-OS app data directory |
+| `BROOMED_FORCE_GPU` | Force the GPU hardware tier even when detection says otherwise |
+| `BROOMED_API_BASE` | Point the online gateway client at a different host |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Dev-only bring-your-own-key fallback; the supported path is Settings → BYOK |
 
-No Ollama, Python, Docker, or model-server configuration required.
-
-## Project Structure
+## Project structure
 
 ```
 broomed/
-├── crates/
-│   └── broomed-core/          # Rust core library (safe FS, indexing, ops, AI, history)
-│       ├── Cargo.toml         # version 0.1.0
-│       ├── migrations/        # SQLite schema (0001_files_index.sql)
-│       └── src/
-│           ├── lib.rs         # crate root — re-exports modules
-│           ├── ai.rs          # provider abstraction, AiTask / AiCapabilities (now embeds local)
-│           ├── analysis.rs    # FileAnalysis normalized multimodal representation
-│           ├── bridge.rs      # Tauri-friendly wrappers (scan, hash, intent, mascot)
-│           ├── cache.rs       # analysis cache (hash+model-version) + SQLite persistence
-│           ├── db.rs          # SQLite helpers, create_schema
-│           ├── device.rs      # device identity (Ed25519 keypair, Blake3 fingerprint)
-│           ├── engines.rs     # Embedding/Text/Vision/Audio/OCR/Media traits + heuristic stubs
-│           ├── error.rs       # CoreError
-│           ├── fs.rs          # SafeWalk, TraversalBudget
-│           ├── hardware.rs    # hardware tier detection (Tier0/Tier1/Tier2)
-│           ├── hash.rs        # file hashing (BLAKE3)
-│           ├── integration_tests.rs # end-to-end subsystem integration tests
-│           ├── intent.rs      # natural-language intent parsing
-│           ├── license.rs     # licensing subsystem, entitlements, 72h offline grace
-│           ├── mascot.rs      # MascotState (UI hint)
-│           ├── mode.rs        # AiMode (Local, Hybrid, Online) configuration
-│           ├── models.rs      # model manager (manifest, checksum, atomic install, lazy)
-│           ├── online.rs      # Broomed online AI gateway client + bearer auth
-│           ├── operation.rs   # OpKind, Operation, plan_move, execute, Journal
-│           ├── orchestrator.rs# intelligent routing - minimal required specialists
-│           ├── search.rs      # semantic search (LIKE + embedding hybrid)
-│           ├── secure_store.rs# secure credential storage (keyring / file fallback)
-│           ├── security.rs    # validate_path
-│           ├── types.rs       # FileId, OperationId, ProviderId, DirectoryId
-│           └── watcher.rs     # WatchConfig, debounce/ignore logic
-├── src-tauri/                 # Tauri desktop shell
-│   ├── Cargo.toml             # version 0.1.0, productName Broomed
-│   ├── tauri.conf.json        # identifier com.broomed.desktop, bundle targets all
-│   └── src/main.rs            # Tauri commands: pipeline, licensing, modes, scan, mascot
-├── .github/
-│   ├── workflows/             # ci.yml, release.yml, security.yml
-│   └── accepted-risks.yml
-├── .env.example               # minimal — embedded AI (no Ollama) + optional cloud keys
-├── .gitignore                 # Rust/Tauri/Node/OS ignores
-├── renovate.json              # cargo / npm / github-actions
-├── LICENSE                    # MIT
-├── SECURITY.md
-├── CONTRIBUTING.md
-└── CODE_OF_CONDUCT.md
+├── crates/broomed-core/        Rust core library (MIT)
+│   ├── migrations/             SQLite schema
+│   └── src/                    fs, hash, security, operation, ai, models, search, …
+├── src-tauri/                  Tauri 2 shell
+│   ├── tauri.conf.json         200×210 widget window + target overlay window
+│   ├── src/main.rs             IPC commands, window control, overlay tracking
+│   ├── icons/                  App icon
+│   └── resources/
+│       ├── licenses/           Apache-2.0 text for the bundled model
+│       └── models/             all-MiniLM-L6-v2 (bundled by `bundle.resources`)
+├── src/                        Shipped UI: widget.html, overlay.html, css, js, mascot art
+├── gpuix/                      Experimental GPUIX shell (React + Bun), not bundled
+├── docs/screenshots/           Images used in this README
+├── .github/workflows/          ci.yml (fmt, clippy, test, tauri check, gpuix), release.yml, security.yml
+├── THIRD_PARTY.md              Redistributed models, art and fonts
+├── LICENSE                     MIT
+├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
+└── .env.example                Optional test overrides (not read automatically)
 ```
-
-No `docs/` directory — legacy web/TUI docs were removed. No Python packaging remains.
 
 ## Contributing
 
 Keep changes small and explain the why.
 
-1. Fork, branch from `main`, make a focused commit.
-2. Run `cargo check`, `cargo test`, `cargo clippy -- -D warnings` (core) and `cargo check --manifest-path src-tauri/Cargo.toml` if you touch the shell.
-3. If you add a frontend, include `npm ci` / `npm run build` as needed and keep `src-tauri/tauri.conf.json` bundle targets accurate.
-4. Open a PR with a clear description and test evidence.
+1. Branch from `main`, make a focused commit with a conventional prefix.
+2. Run the core checks above, plus `cargo check --manifest-path src-tauri/Cargo.toml --all-targets`
+   if you touched the shell, and `bun run typecheck && bun test` if you touched `gpuix`.
+3. Open a pull request with context and the output you ran.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## Security
 
-For architecture, threat model, and hardening notes see [SECURITY.md](SECURITY.md). To report a vulnerability, open a private GitHub Security Advisory on this repository. Do not file public issues for sensitive reports.
+See [SECURITY.md](SECURITY.md) for the threat model and hardening notes. Report vulnerabilities
+through a private GitHub Security Advisory, not a public issue.
 
-## License
+## Licence
 
-MIT — see [LICENSE](LICENSE). Apache-2.0 dual-license text is available on request; current `LICENSE` file is MIT and `src-tauri/Cargo.toml` declares `MIT OR Apache-2.0`.
+MIT — see [LICENSE](LICENSE). Redistributed third-party assets are listed in
+[THIRD_PARTY.md](THIRD_PARTY.md), including the full Apache-2.0 text for the bundled
+`all-MiniLM-L6-v2` model.

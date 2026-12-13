@@ -1,6 +1,11 @@
 # Broomed Desktop — GPUIX (Zed GPUI + React/TypeScript)
 
-Broomed desktop user interface migrated to **GPUIX** (`remorses/gpuix`), combining modern React and TypeScript with Zed's ultra-low latency, GPU-accelerated **GPUI** graphics engine.
+> **Status: experimental.** This shell is not part of the shipped app and is not bundled by
+> Tauri — `src-tauri/tauri.conf.json` still serves the plain HTML widget in `../src`. Nothing here
+> reaches a release build yet, and the model download flow below is simulated. CI type-checks it and
+> runs its tests so it keeps compiling.
+
+Broomed desktop user interface being ported to **GPUIX** (`remorses/gpuix`), combining modern React and TypeScript with Zed's ultra-low latency, GPU-accelerated **GPUI** graphics engine.
 
 ## Why GPUIX?
 
@@ -43,8 +48,11 @@ broomed-app/gpuix/
 
 ```bash
 cd broomed-app/gpuix
-bun install
+bun install --frozen-lockfile
 ```
+
+Build `broomed-core` first (`cargo build --manifest-path ../crates/broomed-core/Cargo.toml`) if you
+want the real FFI bridge; without the native library the bridge falls back to its simulator.
 
 ### Development
 
