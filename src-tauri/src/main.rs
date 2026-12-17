@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -969,44 +970,52 @@ async fn plan_organize(
     ai_mode: tauri::State<'_, Mutex<AiModeConfig>>,
 ) -> Result<Vec<PlanPreview>, String> {
     let ai_task = parse_task(task.as_deref().unwrap_or("ClassifyFile"));
-    let base_path = PathBuf::from(&base);
+    let base_path = Path::new(&base)
+        .canonicalize()
+        .map_err(|err| format!("Could not open the selected folder: {err}"))?;
     let thr = threshold.unwrap_or(0.5);
     let cfg = ai_mode.lock().map_err(|e| e.to_string())?.clone();
-
-    // Check if we should use local batch or classify per file
     let mut previews = Vec::new();
+    let mut destinations = HashSet::new();
+
     for f in &files {
-        let r = classify_auto(ai_task.clone(), f, &license, &cfg).await.unwrap_or_else(|_| AiResult {
-            category: "General".into(),
-            confidence: 0.5,
-            suggested_folder: Some("General".into()),
-            reason: "Heuristic fallback".into(),
-            tags: vec![],
-            subcategory: None,
-            suggested_name: None,
-        });
-
-        let file_name = Path::new(f).file_name().and_then(|n| n.to_str()).unwrap_or(f);
-        let folder = r.suggested_folder.clone().unwrap_or_else(|| r.category.clone());
-        let dest = base_path.join(&folder).join(file_name);
-
+        let Ok(source) = broomed_core::security::validate_path(Path::new(f), &base_path) else {
+            continue;
+        };
+        if !source.is_file() {
+            continue;
+        }
+        let r = classify_auto(ai_task.clone(), f, &license, &cfg)
+            .await
+            .unwrap_or_else(|_| AiResult {
+                category: "General".into(),
+                confidence: 0.5,
+                suggested_folder: Some("General".into()),
+                reason: "Heuristic fallback".into(),
+                tags: vec![],
+                subcategory: None,
+                suggested_name: None,
+            });
+        if thr > 0.0 && r.confidence < thr {
+            continue;
+        }
+        let Some(file_name) = source.file_name() else {
+            continue;
+        };
+        let folder = r.suggested_folder.as_deref().unwrap_or(&r.category);
+        let dest = base_path.join(folder).join(file_name);
+        let Ok(mut operation) = operation::plan_move(&source, &dest, &base_path, r.confidence)
+        else {
+            continue;
+        };
+        if !destinations.insert(operation.destination.clone()) {
+            continue;
+        }
+        operation.reason = r.reason.clone();
         previews.push(PlanPreview {
-            operation: operation::Operation {
-                id: broomed_core::types::OperationId::new(),
-                source: PathBuf::from(f),
-                destination: dest,
-                kind: operation::OpKind::Move,
-                reason: r.reason.clone(),
-                confidence: r.confidence,
-                reversible: true,
-                status: "planned".to_string(),
-            },
+            operation,
             ai_result: r,
         });
-    }
-
-    if thr > 0.0 {
-        previews.retain(|p| p.operation.confidence >= thr);
     }
 
     Ok(previews)
