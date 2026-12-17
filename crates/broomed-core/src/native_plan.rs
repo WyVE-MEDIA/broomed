@@ -275,10 +275,7 @@ mod tests {
         assert_eq!(fs::read(&first.source).unwrap(), b"first.txt");
         assert!(!first.destination.exists());
         assert_eq!(fs::read(&second.source).unwrap(), b"second.txt");
-        assert_eq!(
-            fs::read(&second.destination).unwrap(),
-            b"late destination"
-        );
+        assert_eq!(fs::read(&second.destination).unwrap(), b"late destination");
         assert!(journal.undo_last(1).unwrap().is_empty());
     }
 }
