@@ -4,6 +4,7 @@ pub mod bench;
 pub mod bridge;
 pub mod cache;
 pub mod db;
+pub mod desktop_journal;
 pub mod device;
 pub mod engines;
 pub mod ephemeral_pgx;

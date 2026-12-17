@@ -1,4 +1,5 @@
 //! Single-use, process-local authority for regular-file plans previewed by the desktop.
+use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -63,6 +64,16 @@ impl NativePlans {
         selected_ids: &[OperationId],
         journal: &Journal,
     ) -> Result<Vec<OperationId>, CoreError> {
+        self.apply_with_journal(token, selected_ids, || Ok(journal))
+    }
+
+    /// Open the journal only after a valid, whole-plan preflight.
+    pub fn apply_with_journal<J: Borrow<Journal>>(
+        &mut self,
+        token: OperationId,
+        selected_ids: &[OperationId],
+        open_journal: impl FnOnce() -> Result<J, CoreError>,
+    ) -> Result<Vec<OperationId>, CoreError> {
         let plan = self
             .current
             .as_ref()
@@ -111,7 +122,8 @@ impl NativePlans {
         for op in &selected {
             validate(op)?;
         }
-        operation::execute_plan_with(&selected, journal, |op| {
+        let journal = open_journal()?;
+        operation::execute_plan_with(&selected, journal.borrow(), |op| {
             validate(op)?;
             operation::execute_regular_file_no_overwrite(op)
         })

@@ -39,7 +39,10 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: Exercise native plan safety with disposable files
-        run: cargo test --locked --no-default-features --lib native_plan::tests
+        run: |
+          cargo test --locked --no-default-features --lib native_plan::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --no-default-features --lib desktop_journal::tests
         working-directory: crates/broomed-core
       - name: Build the default Tauri desktop installer
         run: npx --yes --package=@tauri-apps/cli@2.13.1 tauri build --ci --bundles nsis --target x86_64-pc-windows-msvc -- --locked

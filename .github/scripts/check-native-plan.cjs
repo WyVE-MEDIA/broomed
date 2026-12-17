@@ -96,12 +96,33 @@ async function runRejectedApplyClick() {
   assert.doesNotMatch(notices[0], /Organized/);
 }
 
+async function runUndo() {
+  const start = widget.indexOf('  menuUndoLast?.addEventListener("click"');
+  const end = widget.indexOf("  menuSettings?.addEventListener", start);
+  assert.ok(start >= 0 && end > start);
+  let handler;
+  const calls = [];
+  const notices = [];
+  const context = {
+    menuUndoLast: { addEventListener: (_, cb) => { handler = cb; } },
+    getInvoke: () => async (command, payload) => { calls.push([command, payload]); return []; },
+    invoke: null,
+    closeAllFlyouts: async () => {},
+    showToast: (text) => notices.push(text),
+  };
+  vm.runInNewContext(widget.slice(start, end), context);
+  await handler({ stopPropagation() {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["undo_last_cmd", { count: 1 }]]);
+  assert.deepEqual(notices, ["No completed move to undo"]);
+}
+
 (async () => {
   for (const result of ["error", "empty", "invalid", "valid"]) {
     await runPlanner(result);
   }
   await runApply();
   await runRejectedApplyClick();
+  await runUndo();
   console.log("Native widget plan and apply IPC outcomes passed.");
 })().catch((err) => {
   console.error(err);
