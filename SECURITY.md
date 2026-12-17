@@ -12,7 +12,7 @@ Key primitives in `crates/broomed-core`:
 - **`hash`** (`crates/broomed-core/src/hash.rs`) — BLAKE3 hashing for post-copy verification.
 - **`watcher::WatchConfig`** (`crates/broomed-core/src/watcher.rs`) — `should_ignore` enforces `excluded` prefixes and restricts events to `watched` roots when configured.
 
-The Tauri shell (`src-tauri/src/main.rs`) is a thin IPC layer. Its commands hand every filesystem change to `broomed-core` planning and execution (`plan_organize`, `execute_plan`, `undo_last`), so the widget can never ask for an arbitrary write: destination paths are re-validated with `security::validate_path` and no-overwrite checks at execution time. Shell-side commands that do not touch the disk are limited to scanning, hashing, intent parsing and mascot state.
+The Tauri widget builds executable previews only from the native planner. The planner validates paths within the selected folder; the apply command still accepts serialized previews from the local widget and does not bind them to a native plan ID. Treat the bundled widget as trusted local UI, not an isolation boundary for untrusted callers. Apply checks whether a destination already exists and verifies file content after moves, but does not revalidate the full plan root at execution time.
 
 No Python-specific hardening remains — the legacy stack was removed.
 
@@ -46,5 +46,5 @@ Only the current `0.1.0` line (Rust/Tauri) is supported. The legacy `2.x` Python
 
 - All `plan_move`/`execute` paths reject overwrites and verify with hashing for files.
 - `validate_path` canonicalizes the base; callers must pass the intended root (not a symlink).
-- Watcher debounce/ignore logic does not change safety invariants — operations still re-validate at execution.
+- Watcher debounce and ignore rules scope watcher events; they are not authorization for applying a plan.
 - Environment keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) are read from `.env` only; never logged.
