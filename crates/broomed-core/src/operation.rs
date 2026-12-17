@@ -264,8 +264,8 @@ pub async fn plan_organize(
     plan_organize_with_provider(files, base, &fallback, task, threshold).await
 }
 
-/// Execute a batch of planned operations: record to journal then move.
-/// Validates via journal (record before execute so undo can recover).
+/// Record each attempted move, then make it eligible for undo only after success.
+/// A failed or interrupted attempt stays planned and cannot be undone automatically.
 pub fn execute_plan(ops: &[Operation], journal: &Journal) -> Result<Vec<OperationId>, CoreError> {
     let mut ids = Vec::new();
     for op in ops {
@@ -322,10 +322,10 @@ impl Journal {
         Self { conn }
     }
 
-    /// Insert operation into `operations` table.
+    /// Record an attempted operation as planned, regardless of caller-supplied status.
     pub fn record(&self, op: &Operation) -> Result<(), CoreError> {
         self.conn.execute(
-            "INSERT INTO operations (id, source, destination, operation_type, reason, confidence, reversible, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO operations (id, source, destination, operation_type, reason, confidence, reversible, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'planned')",
             rusqlite::params![
                 op.id.to_string(),
                 op.source.to_string_lossy().to_string(),
@@ -334,7 +334,6 @@ impl Journal {
                 op.reason,
                 op.confidence as f64,
                 if op.reversible { 1 } else { 0 },
-                op.status,
             ],
         )?;
         Ok(())
@@ -342,20 +341,25 @@ impl Journal {
 
     /// Undo by swapping src/dst: rename destination back to source.
     pub fn undo(&self, id: &OperationId) -> Result<(), CoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT source, destination, reversible FROM operations WHERE id = ?1")?;
-        let row: Option<(String, String, i32)> = stmt
+        let mut stmt = self.conn.prepare(
+            "SELECT source, destination, reversible, status FROM operations WHERE id = ?1",
+        )?;
+        let row: Option<(String, String, i32, String)> = stmt
             .query_row(rusqlite::params![id.to_string()], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?;
 
-        let (src_s, dst_s, reversible) = match row {
+        let (src_s, dst_s, reversible, status) = match row {
             Some(v) => v,
             None => return Err(CoreError::NotFound(format!("operation not found: {id}"))),
         };
 
+        if status != "executed" {
+            return Err(CoreError::Conflict(
+                "operation has not been executed or was already undone".into(),
+            ));
+        }
         if reversible == 0 {
             return Err(CoreError::Conflict("operation not reversible".into()));
         }
@@ -421,10 +425,10 @@ impl Journal {
         Ok(())
     }
 
-    /// Return ids of latest N non-undone operations (rowid desc).
+    /// Return IDs of the latest N completed, reversible operations (rowid desc).
     pub fn latest_ids(&self, n: usize) -> Result<Vec<OperationId>, CoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id FROM operations WHERE status != 'undone' ORDER BY rowid DESC LIMIT ?1",
+            "SELECT id FROM operations WHERE status = 'executed' AND reversible = 1 ORDER BY rowid DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(rusqlite::params![n as i64], |r| {
             let s: String = r.get(0)?;
@@ -504,14 +508,56 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         create_schema(&conn).unwrap();
         let journal = Journal::new(conn);
-        journal.record(&op).unwrap();
-        execute(&op).unwrap();
+        execute_plan(std::slice::from_ref(&op), &journal).unwrap();
         assert!(dst.exists());
         assert!(!src.exists());
         journal.undo(&op.id).unwrap();
         assert!(src.exists(), "src should be restored");
         assert!(!dst.exists(), "dst should be gone after undo");
         assert_eq!(fs::read_to_string(&src).unwrap(), "hello");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn undo_skips_unapplied_operations_after_partial_batch_failure() {
+        let dir = temp_base("op_partial_failure");
+        let first_src = dir.join("first.txt");
+        let first_dst = dir.join("sorted/first.txt");
+        let second_src = dir.join("second.txt");
+        let second_dst = dir.join("sorted/second.txt");
+        fs::write(&first_src, b"first contents").unwrap();
+        fs::write(&second_src, b"second contents").unwrap();
+        let first = plan_move(&first_src, &first_dst, &dir, 1.0).unwrap();
+        let mut second = plan_move(&second_src, &second_dst, &dir, 1.0).unwrap();
+        assert!(
+            !first_dst.exists() && !second_dst.exists(),
+            "preview moved files"
+        );
+
+        // Another program removed the second source and created the destination
+        // after preview. This unrelated destination must not be moved by Undo,
+        // even if an incoming preview claims the operation was already executed.
+        fs::remove_file(&second_src).unwrap();
+        fs::create_dir_all(second_dst.parent().unwrap()).unwrap();
+        fs::write(&second_dst, b"unrelated contents").unwrap();
+        second.status = "executed".to_string();
+        let conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        let journal = Journal::new(conn);
+        assert!(execute_plan(&[first.clone(), second.clone()], &journal).is_err());
+        assert!(!first_src.exists());
+        assert_eq!(fs::read(&first_dst).unwrap(), b"first contents");
+        assert!(matches!(
+            journal.undo(&second.id),
+            Err(CoreError::Conflict(_))
+        ));
+        assert_eq!(journal.undo_last(1).unwrap(), vec![first.id]);
+        assert_eq!(fs::read(&first_src).unwrap(), b"first contents");
+        assert!(!first_dst.exists());
+        assert!(!second_src.exists());
+        assert_eq!(fs::read(&second_dst).unwrap(), b"unrelated contents");
+        assert!(journal.undo_last(1).unwrap().is_empty());
+
         let _ = fs::remove_dir_all(&dir);
     }
 

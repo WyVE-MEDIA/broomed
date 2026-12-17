@@ -934,8 +934,8 @@
               closeAllFlyouts();
               showToast("💫 Plan dismissed via shake");
             } else if (inv) {
-              inv("undo_last_cmd", { count: 1, dbPath: null }).then(() => {
-                showToast("💫 Shake: Undoing last move");
+              inv("undo_last_cmd", { count: 1, dbPath: null }).then((undone) => {
+                showToast(undone.length ? "💫 Last move reversed" : "No completed move to undo");
               }).catch(() => {});
             }
           }
@@ -1385,8 +1385,8 @@
     const inv = getInvoke() || invoke;
     if (inv) {
       try {
-        await inv("undo_last_cmd", { count: 1, dbPath: null });
-        showToast("✓ Last organization reversed");
+        const undone = await inv("undo_last_cmd", { count: 1, dbPath: null });
+        showToast(undone.length ? "✓ Last move reversed" : "No completed move to undo");
       } catch (err) {
         showToast(`Undo error: ${err}`);
       }
