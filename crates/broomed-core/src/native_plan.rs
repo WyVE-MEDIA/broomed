@@ -210,7 +210,8 @@ mod tests {
     fn conflict_rejects_whole_selection_and_consumes_attempt_without_overwrite() {
         let fixture = Fixture::new();
         let journal = operation::open_journal(&fixture.0.join("test.sqlite")).unwrap();
-        let first = fixture.preview("first.txt");
+        let mut first = fixture.preview("first.txt");
+        first.operation.destination = fixture.0.join("Unused/first.txt");
         let second = fixture.preview("second.txt");
         let rows = [first.clone(), second.clone()];
         let mut plans = NativePlans::default();
@@ -222,14 +223,18 @@ mod tests {
 
         fs::create_dir_all(second.operation.destination.parent().unwrap()).unwrap();
         fs::write(&second.operation.destination, b"existing destination").unwrap();
-        assert!(plans
-            .apply(token, &[first.operation.id, second.operation.id], &journal)
-            .is_err());
+        fn no_journal() -> Result<Journal, CoreError> {
+            panic!("a rejected batch must not open/write the journal")
+        }
+        let selected = [first.operation.id, second.operation.id];
+        let rejected = plans.apply_with_journal(token, &selected, no_journal);
+        assert!(rejected.is_err());
         assert_eq!(
             fs::read(&second.operation.destination).unwrap(),
             b"existing destination"
         );
         assert!(first.operation.source.exists() && !first.operation.destination.exists());
+        assert!(!fixture.0.join("Unused").exists());
         assert!(second.operation.source.exists());
         assert!(plans.apply(token, &[first.operation.id], &journal).is_err());
 
