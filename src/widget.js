@@ -753,6 +753,9 @@
     }
 
     try {
+      // A failed or empty scan must not leave an earlier plan ready to apply.
+      savePendingPlan(null);
+      await closeAllFlyouts();
       setStatus("Scanning files…", "scanning");
       const files = await inv("scan_directory_cmd", { base: folderPath, maxFiles: 10000 });
 
@@ -764,36 +767,18 @@
 
       setStatus(`Classifying ${files.length} files…`, "classifying");
       showToast(`Classifying ${files.length} files…`);
-
-      let previews = [];
-      try {
-        previews = await inv("plan_organize_cmd", {
-          files,
-          base: folderPath,
-          task: instruction || "ClassifyFile",
-          threshold: 0.5,
-          provider: null,
-        });
-      } catch (e) {
-        console.warn("plan_organize failed, fallback:", e);
-      }
-
-      if (!previews || previews.length === 0) {
-        const results = [];
-        for (const f of files) {
-          try {
-            const promptInput = instruction ? `${f} (Instruction: ${instruction})` : f;
-            const r = await inv("classify_cmd", { task: "ClassifyFile", input: promptInput, provider: null });
-            results.push({ file: f.split(/[/\\]/).pop() || f, path: f, category: r.category, folder: r.suggested_folder || r.category, confidence: r.confidence, reason: r.reason });
-          } catch {
-            results.push({ file: f.split(/[/\\]/).pop() || f, path: f, category: "General", folder: "General", confidence: 0.5, reason: "classification fallback" });
-          }
-        }
-        const genId = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "00000000-0000-4000-a000-000000000000".replace(/0/g, () => Math.floor(Math.random()*16).toString(16)));
-        previews = results.map((r) => ({
-          operation: { source: r.path, destination: `${folderPath}/${r.folder}/${r.file}`, kind: "Move", reason: r.reason, confidence: r.confidence, reversible: true, status: "planned", id: genId() },
-          ai_result: { category: r.category, confidence: r.confidence, suggested_folder: r.folder, reason: r.reason, tags: [], subcategory: null, suggested_name: null }
-        }));
+      const previews = await inv("plan_organize_cmd", {
+        files,
+        base: folderPath,
+        task: instruction || "ClassifyFile",
+        threshold: 0.5,
+        provider: null,
+      });
+      if (!Array.isArray(previews)) throw new Error("The file planner returned an invalid response");
+      if (previews.length === 0) {
+        showToast("No safe moves available for this folder");
+        setStatus("Ready", "idle");
+        return;
       }
 
       const cats = new Set(previews.map((p) => p.ai_result?.category || "General"));
