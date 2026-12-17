@@ -19,6 +19,7 @@ pub mod license;
 pub mod mascot;
 pub mod mode;
 pub mod models;
+pub mod native_plan;
 pub mod neural_loader;
 pub mod online;
 pub mod operation;

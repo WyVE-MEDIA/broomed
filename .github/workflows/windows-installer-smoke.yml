@@ -11,6 +11,9 @@ on:
       - 'src-tauri/tauri.windows.conf.json'
       - 'src-tauri/icons/**'
       - 'src-tauri/resources/**'
+      - 'src-tauri/src/**'
+      - 'crates/broomed-core/src/**'
+      - 'src/**'
   workflow_dispatch:
 
 permissions:
@@ -35,6 +38,9 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Exercise native plan safety with disposable files
+        run: cargo test --locked --no-default-features --lib native_plan::tests
+        working-directory: crates/broomed-core
       - name: Build the default Tauri desktop installer
         run: npx --yes --package=@tauri-apps/cli@2.13.1 tauri build --ci --bundles nsis --target x86_64-pc-windows-msvc -- --locked
       - name: Verify package contents through install and uninstall

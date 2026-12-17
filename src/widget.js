@@ -153,14 +153,10 @@
   let pendingApproval = null;
   let selectedIndices = new Set();
   let activeCategoryFilter = "all";
+  let planRequest = 0;
 
-  try {
-    const savedPlan = sessionStorage.getItem(STORAGE_KEY_PLAN);
-    if (savedPlan) {
-      pendingApproval = JSON.parse(savedPlan);
-      selectedIndices = new Set(pendingApproval.previews.map((_, i) => i));
-    }
-  } catch {}
+  // Old renderer-persisted drafts have no native authority after reload.
+  try { sessionStorage.removeItem(STORAGE_KEY_PLAN); } catch {}
 
   let promptHistory = [];
   let historyIndex = -1;
@@ -378,10 +374,6 @@
     } else {
       selectedIndices.clear();
     }
-    try {
-      if (plan) sessionStorage.setItem(STORAGE_KEY_PLAN, JSON.stringify(plan));
-      else sessionStorage.removeItem(STORAGE_KEY_PLAN);
-    } catch {}
     updatePendingBadge();
   }
 
@@ -476,8 +468,8 @@
   }
 
   // ─── 2. Mini Approval Mode ───────────────────────────────────
-  async function showApprovalCard(folderPath, previews, summaryText) {
-    savePendingPlan({ folderPath, previews, summaryText });
+  async function showApprovalCard(folderPath, previews, summaryText, planId = null) {
+    savePendingPlan({ folderPath, previews, summaryText, planId });
     activeFlyoutMode = "approval";
     widgetContextMenu?.classList.add("hidden");
     widgetPlanDrawer?.classList.add("hidden");
@@ -725,23 +717,27 @@
   }
 
   // ─── Plan Execution & Core Workflow ──────────────────────────
-  async function executePlanDirectly(previews) {
+  async function executePlanDirectly(previews, planId) {
     const inv = getInvoke() || invoke;
     if (!inv) {
       await delay(600);
       return previews.map((_, i) => String(i));
     }
-    return await inv("execute_plan_cmd", { previews, dbPath: null });
+    if (!planId) throw new Error("Plan expired; scan the folder again");
+    const selectedIds = previews.map(({ operation }) => operation.id);
+    return await inv("execute_plan_cmd", { planId, selectedIds });
   }
 
   async function scanAndPlanFolder(folderPath, instruction = null) {
-    if (!folderPath) return;
+    if (!folderPath || appState === "executing") return;
+    const currentRequest = ++planRequest;
     setStatus("Thinking…", "thinking");
     showToast(`Scanning: ${folderPath.split(/[/\\]/).pop() || folderPath}…`);
 
     const inv = getInvoke() || invoke;
     if (!inv) {
       await delay(800);
+      if (currentRequest !== planRequest) return;
       const demoPreviews = [
         { operation: { source: `${folderPath}/Tax_Invoice_2026.pdf`, destination: `${folderPath}/Documents/Tax_Invoice_2026.pdf`, confidence: 0.95, reason: "Financial invoice match", id: "1" }, ai_result: { category: "Documents" } },
         { operation: { source: `${folderPath}/Screenshot_42.png`, destination: `${folderPath}/Images/Screenshot_42.png`, confidence: 0.89, reason: "Visual screenshot", id: "2" }, ai_result: { category: "Images" } },
@@ -756,8 +752,10 @@
       // A failed or empty scan must not leave an earlier plan ready to apply.
       savePendingPlan(null);
       await closeAllFlyouts();
+      if (currentRequest !== planRequest) return;
       setStatus("Scanning files…", "scanning");
       const files = await inv("scan_directory_cmd", { base: folderPath, maxFiles: 10000 });
+      if (currentRequest !== planRequest) return;
 
       if (!files || files.length === 0) {
         showToast("No files found or folder clean");
@@ -767,14 +765,18 @@
 
       setStatus(`Classifying ${files.length} files…`, "classifying");
       showToast(`Classifying ${files.length} files…`);
-      const previews = await inv("plan_organize_cmd", {
+      const result = await inv("plan_organize_cmd", {
         files,
         base: folderPath,
         task: instruction || "ClassifyFile",
         threshold: 0.5,
         provider: null,
       });
-      if (!Array.isArray(previews)) throw new Error("The file planner returned an invalid response");
+      if (currentRequest !== planRequest) return;
+      const previews = result?.previews;
+      if (!Array.isArray(previews) || (previews.length > 0 && typeof result.plan_id !== "string")) {
+        throw new Error("The file planner returned an invalid response");
+      }
       if (previews.length === 0) {
         showToast("No safe moves available for this folder");
         setStatus("Ready", "idle");
@@ -784,9 +786,10 @@
       const cats = new Set(previews.map((p) => p.ai_result?.category || "General"));
       const summary = `${previews.length} files into ${cats.size} categories in ${folderPath.split(/[/\\]/).pop() || "folder"}?`;
 
-      await showApprovalCard(folderPath, previews, summary);
-      setStatus("Ready", "idle");
+      await showApprovalCard(folderPath, previews, summary, result.plan_id);
+      if (currentRequest === planRequest) setStatus("Ready", "idle");
     } catch (err) {
+      if (currentRequest !== planRequest) return;
       showToast(`Scan error: ${err}`);
       setStatus("Error", "error");
     }
@@ -1103,7 +1106,7 @@
       closeAllFlyouts();
     } else {
       if (pendingApproval && pendingApproval.previews && pendingApproval.previews.length > 0) {
-        showApprovalCard(pendingApproval.folderPath, pendingApproval.previews, pendingApproval.summaryText);
+        showApprovalCard(pendingApproval.folderPath, pendingApproval.previews, pendingApproval.summaryText, pendingApproval.planId);
       } else {
         openInputBar();
       }
@@ -1207,7 +1210,7 @@
   // Switch between input bar & approval card
   btnSwitchPlan?.addEventListener("click", () => {
     if (pendingApproval) {
-      showApprovalCard(pendingApproval.folderPath, pendingApproval.previews, pendingApproval.summaryText);
+      showApprovalCard(pendingApproval.folderPath, pendingApproval.previews, pendingApproval.summaryText, pendingApproval.planId);
     }
   });
 
@@ -1226,23 +1229,23 @@
   });
 
   btnApprove?.addEventListener("click", async () => {
-    if (!pendingApproval || !pendingApproval.previews || pendingApproval.previews.length === 0) return;
+    if (appState === "executing" || !pendingApproval?.previews?.length) return;
     btnApprove.disabled = true;
     btnApprove.textContent = "Organizing…";
     setStatus("Organizing…", "executing");
 
     try {
-      const ids = await executePlanDirectly(pendingApproval.previews);
+      const ids = await executePlanDirectly(pendingApproval.previews, pendingApproval.planId);
       const count = Array.isArray(ids) ? ids.length : pendingApproval.previews.length;
       showToast(`✓ Organized ${count} files`);
       savePendingPlan(null);
       await closeAllFlyouts();
       setStatus("Done", "idle");
     } catch (e) {
-      showToast(`Execute failed: ${e}`);
+      savePendingPlan(null);
+      await closeAllFlyouts();
+      showToast(`Execute failed: ${e}. Scan again to retry.`);
       setStatus("Error", "error");
-      btnApprove.disabled = false;
-      btnApprove.textContent = "✓ Organize";
     }
   });
 
@@ -1263,24 +1266,24 @@
   });
 
   btnDrawerExecute?.addEventListener("click", async () => {
-    if (!pendingApproval || selectedIndices.size === 0) return;
+    if (appState === "executing" || !pendingApproval || selectedIndices.size === 0) return;
     const selectedOps = pendingApproval.previews.filter((_, idx) => selectedIndices.has(idx));
     btnDrawerExecute.disabled = true;
     btnDrawerExecute.textContent = "Moving…";
     setStatus("Organizing…", "executing");
 
     try {
-      const ids = await executePlanDirectly(selectedOps);
+      const ids = await executePlanDirectly(selectedOps, pendingApproval.planId);
       const count = Array.isArray(ids) ? ids.length : selectedOps.length;
       showToast(`✓ Organized ${count} files`);
       savePendingPlan(null);
       await closeAllFlyouts();
       setStatus("Done", "idle");
     } catch (e) {
-      showToast(`Execute error: ${e}`);
+      savePendingPlan(null);
+      await closeAllFlyouts();
+      showToast(`Execute failed: ${e}. Scan again to retry.`);
       setStatus("Error", "error");
-      btnDrawerExecute.disabled = false;
-      btnDrawerExecute.textContent = `✓ Execute (${selectedIndices.size})`;
     }
   });
 

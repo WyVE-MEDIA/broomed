@@ -15,7 +15,9 @@ use broomed_core::{
     mascot,
     mode::{AiMode, AiModeConfig},
     models as model_mgr,
+    native_plan::NativePlans,
     operation::{self, PlanPreview},
+    types::OperationId,
     orchestrator::Orchestrator,
     secure_store::SecureStore,
 };
@@ -959,6 +961,12 @@ async fn classify_cmd(
 
 // ── Phase 2: pipeline commands ───────────────────────────────
 
+#[derive(Serialize)]
+struct NativePlanResponse {
+    plan_id: Option<OperationId>,
+    previews: Vec<PlanPreview>,
+}
+
 #[tauri::command]
 async fn plan_organize(
     files: Vec<String>,
@@ -968,7 +976,12 @@ async fn plan_organize(
     _provider: Option<String>,
     license: tauri::State<'_, Arc<tokio::sync::Mutex<LicenseManager>>>,
     ai_mode: tauri::State<'_, Mutex<AiModeConfig>>,
-) -> Result<Vec<PlanPreview>, String> {
+    plans: tauri::State<'_, Mutex<NativePlans>>,
+) -> Result<NativePlanResponse, String> {
+    let generation = plans.lock().map_err(|err| err.to_string())?.begin();
+    if files.len() > 10_000 {
+        return Err("A desktop plan can include at most 10,000 files".into());
+    }
     let ai_task = parse_task(task.as_deref().unwrap_or("ClassifyFile"));
     let base_path = Path::new(&base)
         .canonicalize()
@@ -1018,19 +1031,26 @@ async fn plan_organize(
         });
     }
 
-    Ok(previews)
+    let plan_id = plans
+        .lock()
+        .map_err(|err| err.to_string())?
+        .publish(generation, base_path, &previews)
+        .map_err(|err| err.to_string())?;
+    Ok(NativePlanResponse { plan_id, previews })
 }
 
 #[tauri::command]
 fn execute_plan(
-    previews: Vec<PlanPreview>,
-    db_path: Option<String>,
+    plan_id: OperationId,
+    selected_ids: Vec<OperationId>,
+    plans: tauri::State<'_, Mutex<NativePlans>>,
 ) -> Result<Vec<String>, String> {
-    let journal = match db_path {
-        Some(p) => operation::open_journal(Path::new(&p)).map_err(|e| e.to_string())?,
-        None => operation::open_default_journal().map_err(|e| e.to_string())?,
-    };
-    let ids = operation::execute_previews(&previews, &journal).map_err(|e| e.to_string())?;
+    let journal = operation::open_default_journal().map_err(|err| err.to_string())?;
+    let ids = plans
+        .lock()
+        .map_err(|err| err.to_string())?
+        .apply(plan_id, &selected_ids, &journal)
+        .map_err(|err| err.to_string())?;
     Ok(ids.into_iter().map(|id| id.to_string()).collect())
 }
 
@@ -1054,16 +1074,18 @@ async fn plan_organize_cmd(
     provider: Option<String>,
     license: tauri::State<'_, Arc<tokio::sync::Mutex<LicenseManager>>>,
     ai_mode: tauri::State<'_, Mutex<AiModeConfig>>,
-) -> Result<Vec<PlanPreview>, String> {
-    plan_organize(files, base, task, threshold, provider, license, ai_mode).await
+    plans: tauri::State<'_, Mutex<NativePlans>>,
+) -> Result<NativePlanResponse, String> {
+    plan_organize(files, base, task, threshold, provider, license, ai_mode, plans).await
 }
 
 #[tauri::command]
 fn execute_plan_cmd(
-    previews: Vec<PlanPreview>,
-    db_path: Option<String>,
+    plan_id: OperationId,
+    selected_ids: Vec<OperationId>,
+    plans: tauri::State<'_, Mutex<NativePlans>>,
 ) -> Result<Vec<String>, String> {
-    execute_plan(previews, db_path)
+    execute_plan(plan_id, selected_ids, plans)
 }
 
 #[tauri::command]
@@ -1187,6 +1209,7 @@ fn main() {
     tauri::Builder::default()
         .manage(license_mgr)
         .manage(ai_mode)
+        .manage(Mutex::new(NativePlans::default()))
         .setup(|app| {
             // System tray with Open / Quit
             let open_item =

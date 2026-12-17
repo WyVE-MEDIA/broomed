@@ -267,10 +267,18 @@ pub async fn plan_organize(
 /// Record each attempted move, then make it eligible for undo only after success.
 /// A failed or interrupted attempt stays planned and cannot be undone automatically.
 pub fn execute_plan(ops: &[Operation], journal: &Journal) -> Result<Vec<OperationId>, CoreError> {
+    execute_plan_with(ops, journal, execute)
+}
+
+pub(crate) fn execute_plan_with(
+    ops: &[Operation],
+    journal: &Journal,
+    mut move_file: impl FnMut(&Operation) -> Result<(), CoreError>,
+) -> Result<Vec<OperationId>, CoreError> {
     let mut ids = Vec::new();
     for op in ops {
         journal.record(op)?;
-        execute(op)?;
+        move_file(op)?;
         // mark executed
         journal.conn.execute(
             "UPDATE operations SET status = 'executed' WHERE id = ?1",
@@ -279,6 +287,39 @@ pub fn execute_plan(ops: &[Operation], journal: &Journal) -> Result<Vec<Operatio
         ids.push(op.id);
     }
     Ok(ids)
+}
+
+/// Publish a regular file without replacing any existing destination. A
+/// filesystem without hard-link support, or a cross-device move, fails closed.
+pub(crate) fn execute_regular_file_no_overwrite(op: &Operation) -> Result<(), CoreError> {
+    if !std::fs::symlink_metadata(&op.source)?.file_type().is_file() {
+        return Err(CoreError::Conflict("source is not a regular file".into()));
+    }
+    let expected = crate::hash::hash_file(&op.source)?;
+    if let Some(parent) = op.destination.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::hard_link(&op.source, &op.destination).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            CoreError::Conflict(format!("destination exists: {}", op.destination.display()))
+        } else {
+            CoreError::Io(format!(
+                "could not publish the move without overwriting: {err}"
+            ))
+        }
+    })?;
+    // Do not remove either copy if verification fails or the destination was
+    // changed. Leave any ambiguous state visible for manual recovery.
+    if !std::fs::symlink_metadata(&op.destination)?.file_type().is_file()
+        || crate::hash::hash_file(&op.destination)? != expected
+        || crate::hash::hash_file(&op.source)? != expected
+    {
+        return Err(CoreError::Io(
+            "the source or destination changed while moving; nothing was removed".into(),
+        ));
+    }
+    std::fs::remove_file(&op.source)?;
+    Ok(())
 }
 
 /// Execute PlanPreviews variant (records + executes).
