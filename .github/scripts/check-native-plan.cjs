@@ -66,11 +66,42 @@ async function runApply() {
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["execute_plan_cmd", { planId: "native-token", selectedIds: ["move-1"] }]]);
 }
 
+async function runRejectedApplyClick() {
+  const start = widget.indexOf('  btnApprove?.addEventListener("click"');
+  const end = widget.indexOf("  // ─── Plan Inspector Drawer Controls", start);
+  assert.ok(start >= 0 && end > start);
+  const problem = "Desktop moves require the same drive and a file system that supports hard links";
+  let handler;
+  let applyAttempts = 0;
+  const notices = [];
+  const context = {
+    appState: "idle",
+    pendingApproval: { previews: [{ operation: { id: "move-id" } }], planId: "token" },
+    btnApprove: { addEventListener: (_, cb) => { handler = cb; } },
+    executePlanDirectly: async () => { applyAttempts += 1; throw new Error(problem); },
+    showToast: (text) => notices.push(text),
+    setStatus: (_, status) => { context.appState = status; },
+    savePendingPlan: (plan) => { context.pendingApproval = plan; },
+    closeAllFlyouts: async () => {},
+  };
+  vm.runInNewContext(widget.slice(start, end), context);
+  await handler();
+  await handler();
+  assert.equal(applyAttempts, 1, "invalidated plans must not retry");
+  assert.equal(context.pendingApproval, null);
+  assert.equal(context.appState, "error");
+  assert.equal(notices.length, 1);
+  assert.ok(notices[0].includes(problem));
+  assert.match(notices[0], /Scan again to retry/);
+  assert.doesNotMatch(notices[0], /Organized/);
+}
+
 (async () => {
   for (const result of ["error", "empty", "invalid", "valid"]) {
     await runPlanner(result);
   }
   await runApply();
+  await runRejectedApplyClick();
   console.log("Native widget plan and apply IPC outcomes passed.");
 })().catch((err) => {
   console.error(err);

@@ -304,13 +304,15 @@ pub(crate) fn execute_regular_file_no_overwrite(op: &Operation) -> Result<(), Co
             CoreError::Conflict(format!("destination exists: {}", op.destination.display()))
         } else {
             CoreError::Io(format!(
-                "could not publish the move without overwriting: {err}"
+                "Could not move without overwriting. Desktop moves require the same drive and a file system that supports hard links: {err}"
             ))
         }
     })?;
     // Do not remove either copy if verification fails or the destination was
     // changed. Leave any ambiguous state visible for manual recovery.
-    if !std::fs::symlink_metadata(&op.destination)?.file_type().is_file()
+    if !std::fs::symlink_metadata(&op.destination)?
+        .file_type()
+        .is_file()
         || crate::hash::hash_file(&op.destination)? != expected
         || crate::hash::hash_file(&op.source)? != expected
     {

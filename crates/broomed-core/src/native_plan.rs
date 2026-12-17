@@ -69,7 +69,9 @@ impl NativePlans {
             .filter(|plan| plan.id == token && plan.issued_at.elapsed() < PLAN_TTL)
             .ok_or_else(|| CoreError::Conflict("plan expired; scan the folder again".into()))?;
         if selected_ids.is_empty() || selected_ids.len() > plan.operations.len() {
-            return Err(CoreError::Conflict("invalid selection for this plan".into()));
+            return Err(CoreError::Conflict(
+                "invalid selection for this plan".into(),
+            ));
         }
         let wanted: HashSet<_> = selected_ids.iter().copied().collect();
         let selected: Vec<_> = plan
@@ -79,7 +81,9 @@ impl NativePlans {
             .cloned()
             .collect();
         if wanted.len() != selected_ids.len() || selected.len() != wanted.len() {
-            return Err(CoreError::Conflict("invalid selection for this plan".into()));
+            return Err(CoreError::Conflict(
+                "invalid selection for this plan".into(),
+            ));
         }
         let base = plan.base.clone();
         self.current = None;
@@ -226,7 +230,10 @@ mod tests {
             plans.apply(retry, &[first.operation.id], &journal).unwrap(),
             vec![first.operation.id]
         );
-        assert_eq!(fs::read(&first.operation.destination).unwrap(), b"first.txt");
+        assert_eq!(
+            fs::read(&first.operation.destination).unwrap(),
+            b"first.txt"
+        );
     }
 
     #[test]
@@ -243,5 +250,35 @@ mod tests {
         ));
         assert_eq!(fs::read(&op.destination).unwrap(), b"existing");
         assert_eq!(fs::read(&op.source).unwrap(), b"same.txt");
+    }
+
+    #[test]
+    fn late_partial_batch_conflict_keeps_earlier_move_undoable_after_reopen() {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("journal.sqlite");
+        let journal = operation::open_journal(&path).unwrap();
+        let first = fixture.preview("first.txt").operation;
+        let second = fixture.preview("second.txt").operation;
+        let selected = [first.clone(), second.clone()];
+        let error = operation::execute_plan_with(&selected, &journal, |op| {
+            if op.id == second.id {
+                fs::write(&op.destination, b"late destination")?;
+            }
+            operation::execute_regular_file_no_overwrite(op)
+        })
+        .unwrap_err();
+        assert!(matches!(error, CoreError::Conflict(_)));
+        drop(journal);
+
+        let journal = operation::open_journal(&path).unwrap();
+        assert_eq!(journal.undo_last(2).unwrap(), vec![first.id]);
+        assert_eq!(fs::read(&first.source).unwrap(), b"first.txt");
+        assert!(!first.destination.exists());
+        assert_eq!(fs::read(&second.source).unwrap(), b"second.txt");
+        assert_eq!(
+            fs::read(&second.destination).unwrap(),
+            b"late destination"
+        );
+        assert!(journal.undo_last(1).unwrap().is_empty());
     }
 }
