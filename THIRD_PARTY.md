@@ -24,10 +24,8 @@ and are covered by the repository's MIT licence. They are not derived from any t
 
 ## Fonts
 
-The UI references Instrument Sans, DM Sans and JetBrains Mono from Google Fonts by URL; no font
-files are redistributed in this repository. Each font keeps its own licence (Instrument Sans and
-DM Sans: SIL Open Font License 1.1; JetBrains Mono: SIL Open Font License 1.1), and offline builds
-fall back to system fonts.
+The desktop UI uses locally installed Instrument Sans, DM Sans and JetBrains Mono when available,
+with system font fallbacks. It does not download or redistribute these fonts.
 
 ## Dependencies
 

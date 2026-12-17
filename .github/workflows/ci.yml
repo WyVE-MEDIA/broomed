@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: verify offline desktop typography
+        run: python3 .github/scripts/check-offline-fonts.py
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
