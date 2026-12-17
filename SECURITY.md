@@ -12,7 +12,7 @@ Key primitives in `crates/broomed-core`:
 - **`hash`** (`crates/broomed-core/src/hash.rs`) — BLAKE3 hashing for post-copy verification.
 - **`watcher::WatchConfig`** (`crates/broomed-core/src/watcher.rs`) — `should_ignore` enforces `excluded` prefixes and restricts events to `watched` roots when configured.
 
-The Tauri widget builds executable previews only from the native planner. The planner validates paths within the selected folder; the apply command still accepts serialized previews from the local widget and does not bind them to a native plan ID. Treat the bundled widget as trusted local UI, not an isolation boundary for untrusted callers. Apply checks whether a destination already exists and verifies file content after moves, but does not revalidate the full plan root at execution time.
+The Tauri widget builds executable previews from a native plan held in memory. Apply requires its single-use token and selected operation IDs; paths are not read from the renderer payload. The native code rechecks the selected regular files against the original folder before applying. Existing destinations are never replaced during desktop apply: the native path uses no-replace hard links and fails closed on cross-filesystem moves or filesystems that do not support hard links. This is not OS-level isolation from a local process moving directories or changing files concurrently. Undo and other core callers use separate operation paths.
 
 No Python-specific hardening remains — the legacy stack was removed.
 
