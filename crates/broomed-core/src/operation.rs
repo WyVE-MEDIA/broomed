@@ -292,22 +292,33 @@ pub(crate) fn execute_plan_with(
 /// Publish a regular file without replacing any existing destination. A
 /// filesystem without hard-link support, or a cross-device move, fails closed.
 pub(crate) fn execute_regular_file_no_overwrite(op: &Operation) -> Result<(), CoreError> {
+    execute_regular_file_with_link(op, |src, dst| std::fs::hard_link(src, dst))
+}
+
+fn execute_regular_file_with_link(
+    op: &Operation,
+    publish: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), CoreError> {
     if !std::fs::symlink_metadata(&op.source)?.file_type().is_file() {
         return Err(CoreError::Conflict("source is not a regular file".into()));
     }
     let expected = crate::hash::hash_file(&op.source)?;
-    if let Some(parent) = op.destination.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::hard_link(&op.source, &op.destination).map_err(|err| {
+    let created = match op.destination.parent() {
+        Some(parent) => create_move_parents(parent)?,
+        None => Vec::new(),
+    };
+    if let Err(err) = publish(&op.source, &op.destination) {
+        remove_empty_move_parents(&created);
         if err.kind() == std::io::ErrorKind::AlreadyExists {
-            CoreError::Conflict(format!("destination exists: {}", op.destination.display()))
-        } else {
-            CoreError::Io(format!(
-                "Could not move without overwriting. Desktop moves require the same drive and a file system that supports hard links: {err}"
-            ))
+            return Err(CoreError::Conflict(format!(
+                "destination exists: {}",
+                op.destination.display()
+            )));
         }
-    })?;
+        return Err(CoreError::Io(format!(
+            "Could not move without overwriting. Desktop moves require the same drive and a file system that supports hard links: {err}"
+        )));
+    }
     // Do not remove either copy if verification fails or the destination was
     // changed. Leave any ambiguous state visible for manual recovery.
     if !std::fs::symlink_metadata(&op.destination)?
@@ -322,6 +333,53 @@ pub(crate) fn execute_regular_file_no_overwrite(op: &Operation) -> Result<(), Co
     }
     std::fs::remove_file(&op.source)?;
     Ok(())
+}
+
+/// Create missing parents individually so a failed publication can remove only
+/// empty directories that this same attempt created, never a preexisting one.
+fn create_move_parents(parent: &Path) -> Result<Vec<PathBuf>, CoreError> {
+    let mut missing = Vec::new();
+    let mut current = parent;
+    loop {
+        match std::fs::symlink_metadata(current) {
+            Ok(info) if info.is_dir() => break,
+            Ok(_) => {
+                return Err(CoreError::Conflict(
+                    "a destination parent is not a directory".into(),
+                ));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(current.to_path_buf());
+                current = current
+                    .parent()
+                    .ok_or_else(|| CoreError::InvalidPath("missing destination root".into()))?;
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+
+    let mut created = Vec::new();
+    for directory in missing.into_iter().rev() {
+        match std::fs::create_dir(&directory) {
+            Ok(()) => created.push(directory),
+            Err(err) => {
+                let exists_as_directory =
+                    std::fs::symlink_metadata(&directory).is_ok_and(|info| info.is_dir());
+                if err.kind() == std::io::ErrorKind::AlreadyExists && exists_as_directory {
+                    continue;
+                }
+                remove_empty_move_parents(&created);
+                return Err(err.into());
+            }
+        }
+    }
+    Ok(created)
+}
+
+fn remove_empty_move_parents(created: &[PathBuf]) {
+    for directory in created.iter().rev() {
+        let _ = std::fs::remove_dir(directory);
+    }
 }
 
 /// Execute PlanPreviews variant (records + executes).
@@ -601,6 +659,27 @@ mod tests {
         assert_eq!(fs::read(&second_dst).unwrap(), b"unrelated contents");
         assert!(journal.undo_last(1).unwrap().is_empty());
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_publication_removes_only_its_own_empty_parents() {
+        let dir = temp_base("op_failed_publication");
+        let existing = dir.join("existing");
+        fs::create_dir(&existing).unwrap();
+        let src = dir.join("source.txt");
+        fs::write(&src, b"original").unwrap();
+        let dst = existing.join("new/folder/moved.txt");
+        let op = plan_move(&src, &dst, &dir, 1.0).unwrap();
+        let error = execute_regular_file_with_link(&op, |_, _| {
+            Err(std::io::Error::other("synthetic link failure"))
+        })
+        .unwrap_err();
+
+        assert!(error.to_string().contains("same drive"));
+        assert_eq!(fs::read(&src).unwrap(), b"original");
+        assert!(existing.is_dir());
+        assert!(!existing.join("new").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

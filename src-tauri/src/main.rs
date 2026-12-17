@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use broomed_core::{
     ai::{AiProvider, AiResult, AiTask, BundledLocalProvider, CloudProvider, HeuristicFallback},
     analysis::FileAnalysis,
-    bridge,
+    bridge, desktop_journal,
     device::DeviceIdentity,
     hardware, hash, intent,
     license::{LicenseManager, LicenseState},
@@ -1043,25 +1043,33 @@ async fn plan_organize(
 fn execute_plan(
     plan_id: OperationId,
     selected_ids: Vec<OperationId>,
+    app: tauri::AppHandle,
     plans: tauri::State<'_, Mutex<NativePlans>>,
 ) -> Result<Vec<String>, String> {
-    let journal = operation::open_default_journal().map_err(|err| err.to_string())?;
+    let app_data = app.path().app_local_data_dir().map_err(|err| err.to_string())?;
     let ids = plans
         .lock()
         .map_err(|err| err.to_string())?
-        .apply(plan_id, &selected_ids, &journal)
+        .apply_with_journal(plan_id, &selected_ids, || desktop_journal::open_for_apply(&app_data))
         .map_err(|err| err.to_string())?;
     Ok(ids.into_iter().map(|id| id.to_string()).collect())
 }
 
 #[tauri::command]
-fn undo_last(count: Option<usize>, db_path: Option<String>) -> Result<Vec<String>, String> {
-    let journal = match db_path {
-        Some(p) => operation::open_journal(Path::new(&p)).map_err(|e| e.to_string())?,
-        None => operation::open_default_journal().map_err(|e| e.to_string())?,
+fn undo_last(
+    count: Option<usize>,
+    app: tauri::AppHandle,
+    plans: tauri::State<'_, Mutex<NativePlans>>,
+) -> Result<Vec<String>, String> {
+    let app_data = app.path().app_local_data_dir().map_err(|err| err.to_string())?;
+    // Apply holds this same lock throughout its file operations.
+    let _guard = plans.lock().map_err(|err| err.to_string())?;
+    let Some(journal) = desktop_journal::open_for_undo(&app_data).map_err(|err| err.to_string())?
+    else {
+        return Ok(Vec::new());
     };
-    let n = count.unwrap_or(1);
-    let ids = journal.undo_last(n).map_err(|e| e.to_string())?;
+    let n = count.unwrap_or(1).min(10_000);
+    let ids = journal.undo_last(n).map_err(|err| err.to_string())?;
     Ok(ids.into_iter().map(|id| id.to_string()).collect())
 }
 
@@ -1083,14 +1091,19 @@ async fn plan_organize_cmd(
 fn execute_plan_cmd(
     plan_id: OperationId,
     selected_ids: Vec<OperationId>,
+    app: tauri::AppHandle,
     plans: tauri::State<'_, Mutex<NativePlans>>,
 ) -> Result<Vec<String>, String> {
-    execute_plan(plan_id, selected_ids, plans)
+    execute_plan(plan_id, selected_ids, app, plans)
 }
 
 #[tauri::command]
-fn undo_last_cmd(count: Option<usize>, db_path: Option<String>) -> Result<Vec<String>, String> {
-    undo_last(count, db_path)
+fn undo_last_cmd(
+    count: Option<usize>,
+    app: tauri::AppHandle,
+    plans: tauri::State<'_, Mutex<NativePlans>>,
+) -> Result<Vec<String>, String> {
+    undo_last(count, app, plans)
 }
 
 #[tauri::command]

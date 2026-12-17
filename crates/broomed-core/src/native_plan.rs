@@ -1,4 +1,5 @@
 //! Single-use, process-local authority for regular-file plans previewed by the desktop.
+use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -63,6 +64,16 @@ impl NativePlans {
         selected_ids: &[OperationId],
         journal: &Journal,
     ) -> Result<Vec<OperationId>, CoreError> {
+        self.apply_with_journal(token, selected_ids, || Ok(journal))
+    }
+
+    /// Open the journal only after a valid, whole-plan preflight.
+    pub fn apply_with_journal<J: Borrow<Journal>>(
+        &mut self,
+        token: OperationId,
+        selected_ids: &[OperationId],
+        open_journal: impl FnOnce() -> Result<J, CoreError>,
+    ) -> Result<Vec<OperationId>, CoreError> {
         let plan = self
             .current
             .as_ref()
@@ -111,7 +122,8 @@ impl NativePlans {
         for op in &selected {
             validate(op)?;
         }
-        operation::execute_plan_with(&selected, journal, |op| {
+        let journal = open_journal()?;
+        operation::execute_plan_with(&selected, journal.borrow(), |op| {
             validate(op)?;
             operation::execute_regular_file_no_overwrite(op)
         })
@@ -198,7 +210,8 @@ mod tests {
     fn conflict_rejects_whole_selection_and_consumes_attempt_without_overwrite() {
         let fixture = Fixture::new();
         let journal = operation::open_journal(&fixture.0.join("test.sqlite")).unwrap();
-        let first = fixture.preview("first.txt");
+        let mut first = fixture.preview("first.txt");
+        first.operation.destination = fixture.0.join("Unused/first.txt");
         let second = fixture.preview("second.txt");
         let rows = [first.clone(), second.clone()];
         let mut plans = NativePlans::default();
@@ -210,14 +223,18 @@ mod tests {
 
         fs::create_dir_all(second.operation.destination.parent().unwrap()).unwrap();
         fs::write(&second.operation.destination, b"existing destination").unwrap();
-        assert!(plans
-            .apply(token, &[first.operation.id, second.operation.id], &journal)
-            .is_err());
+        fn no_journal() -> Result<Journal, CoreError> {
+            panic!("a rejected batch must not open/write the journal")
+        }
+        let selected = [first.operation.id, second.operation.id];
+        let rejected = plans.apply_with_journal(token, &selected, no_journal);
+        assert!(rejected.is_err());
         assert_eq!(
             fs::read(&second.operation.destination).unwrap(),
             b"existing destination"
         );
         assert!(first.operation.source.exists() && !first.operation.destination.exists());
+        assert!(!fixture.0.join("Unused").exists());
         assert!(second.operation.source.exists());
         assert!(plans.apply(token, &[first.operation.id], &journal).is_err());
 

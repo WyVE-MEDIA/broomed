@@ -40,6 +40,9 @@ screenshots were taken outside the Tauri runtime.</sub>
 
 Typical flow: pick a folder → read the plan → execute → undo if you change your mind.
 
+Desktop undo history is stored in Broomed's per-user app data. Temporary journals created by earlier
+builds are left untouched and are not imported; their moves are unavailable through the new Undo menu.
+
 ## Core principles
 
 - **Local-first** — works offline; network access is opt-in per provider.
