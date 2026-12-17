@@ -266,12 +266,9 @@ mod tests {
         fs::write(&src, b"original").unwrap();
         let op = operation::plan_move(&src, &dst, &temp.0, 0.9).unwrap();
         let journal = open_for_apply(&app).unwrap();
-        operation::execute_native_plan_with(
-            std::slice::from_ref(&op),
-            &temp.0,
-            &journal,
-            |_| Ok(()),
-        )
+        operation::execute_native_plan_with(std::slice::from_ref(&op), &temp.0, &journal, |_| {
+            Ok(())
+        })
         .unwrap();
         (app, op)
     }
