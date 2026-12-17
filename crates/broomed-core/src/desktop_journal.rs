@@ -230,7 +230,7 @@ mod tests {
             .is_err());
 
         let journal = open_for_undo(&app).unwrap().unwrap();
-        assert_eq!(journal.undo_last(1).unwrap(), vec![op.id]);
+        assert_eq!(journal.undo_last_native(1).unwrap(), vec![op.id]);
         assert_eq!(fs::read(&from).unwrap(), b"fixture");
         assert!(!to.exists());
     }
@@ -257,5 +257,69 @@ mod tests {
         assert!(open_for_undo(&temp.0).is_err());
         assert!(!temp.0.join(JOURNAL_NAME).exists());
         assert_eq!(fs::read(&sidecar).unwrap(), b"preserve");
+    }
+
+    fn apply_text_fixture(temp: &Temp) -> (PathBuf, operation::Operation) {
+        let app = temp.0.join("app");
+        let src = temp.0.join("input.txt");
+        let dst = temp.0.join("Sorted/input.txt");
+        fs::write(&src, b"original").unwrap();
+        let op = operation::plan_move(&src, &dst, &temp.0, 0.9).unwrap();
+        let journal = open_for_apply(&app).unwrap();
+        operation::execute_native_plan_with(std::slice::from_ref(&op), &temp.0, &journal, |_| {
+            Ok(())
+        })
+        .unwrap();
+        (app, op)
+    }
+
+    #[test]
+    fn changed_destination_is_not_undone_or_marked_complete() {
+        let temp = Temp::new();
+        let (app, op) = apply_text_fixture(&temp);
+        fs::remove_file(&op.destination).unwrap();
+        fs::write(&op.destination, b"replacement or edit").unwrap();
+        let journal = open_for_undo(&app).unwrap().unwrap();
+
+        let error = journal.undo_last_native(1).unwrap_err().to_string();
+        assert!(error.contains("contents no longer match"));
+        assert!(!op.source.exists());
+        assert_eq!(fs::read(&op.destination).unwrap(), b"replacement or edit");
+        assert_eq!(journal.latest_ids(1).unwrap(), vec![op.id]);
+    }
+
+    #[test]
+    fn undo_preserves_new_original_path_and_can_retry_after_conflict_is_cleared() {
+        let temp = Temp::new();
+        let (app, op) = apply_text_fixture(&temp);
+        fs::write(&op.source, b"new file at original path").unwrap();
+        let journal = open_for_undo(&app).unwrap().unwrap();
+
+        let error = journal.undo_last_native(1).unwrap_err().to_string();
+        assert!(error.contains("destination exists"));
+        assert_eq!(fs::read(&op.source).unwrap(), b"new file at original path");
+        assert_eq!(fs::read(&op.destination).unwrap(), b"original");
+        fs::remove_file(&op.source).unwrap();
+        assert_eq!(journal.undo_last_native(1).unwrap(), vec![op.id]);
+        assert_eq!(fs::read(&op.source).unwrap(), b"original");
+        assert!(!op.destination.exists());
+    }
+
+    #[test]
+    fn old_move_without_evidence_is_left_alone() {
+        let temp = Temp::new();
+        let app = temp.0.join("app");
+        let from = temp.0.join("a.txt");
+        let to = temp.0.join("Sorted/a.txt");
+        fs::write(&from, b"legacy").unwrap();
+        let op = operation::plan_move(&from, &to, &temp.0, 1.0).unwrap();
+        let journal = open_for_apply(&app).unwrap();
+        operation::execute_plan(std::slice::from_ref(&op), &journal).unwrap();
+
+        let error = journal.undo_last_native(1).unwrap_err().to_string();
+        assert!(error.contains("no verified Undo record"));
+        assert!(!from.exists());
+        assert_eq!(fs::read(&to).unwrap(), b"legacy");
+        assert_eq!(journal.latest_ids(1).unwrap(), vec![op.id]);
     }
 }

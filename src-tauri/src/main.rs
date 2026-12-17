@@ -1069,7 +1069,7 @@ fn undo_last(
         return Ok(Vec::new());
     };
     let n = count.unwrap_or(1).min(10_000);
-    let ids = journal.undo_last(n).map_err(|err| err.to_string())?;
+    let ids = journal.undo_last_native(n).map_err(|err| err.to_string())?;
     Ok(ids.into_iter().map(|id| id.to_string()).collect())
 }
 
