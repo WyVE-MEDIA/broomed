@@ -123,10 +123,7 @@ impl NativePlans {
             validate(op)?;
         }
         let journal = open_journal()?;
-        operation::execute_plan_with(&selected, journal.borrow(), |op| {
-            validate(op)?;
-            operation::execute_regular_file_no_overwrite(op)
-        })
+        operation::execute_native_plan_with(&selected, &base, journal.borrow(), validate)
     }
 }
 
@@ -277,22 +274,22 @@ mod tests {
         let first = fixture.preview("first.txt").operation;
         let second = fixture.preview("second.txt").operation;
         let selected = [first.clone(), second.clone()];
-        let error = operation::execute_plan_with(&selected, &journal, |op| {
+        let error = operation::execute_native_plan_with(&selected, &fixture.0, &journal, |op| {
             if op.id == second.id {
                 fs::write(&op.destination, b"late destination")?;
             }
-            operation::execute_regular_file_no_overwrite(op)
+            Ok(())
         })
         .unwrap_err();
         assert!(matches!(error, CoreError::Conflict(_)));
         drop(journal);
 
         let journal = operation::open_journal(&path).unwrap();
-        assert_eq!(journal.undo_last(2).unwrap(), vec![first.id]);
+        assert_eq!(journal.undo_last_native(2).unwrap(), vec![first.id]);
         assert_eq!(fs::read(&first.source).unwrap(), b"first.txt");
         assert!(!first.destination.exists());
         assert_eq!(fs::read(&second.source).unwrap(), b"second.txt");
         assert_eq!(fs::read(&second.destination).unwrap(), b"late destination");
-        assert!(journal.undo_last(1).unwrap().is_empty());
+        assert!(journal.undo_last_native(1).unwrap().is_empty());
     }
 }

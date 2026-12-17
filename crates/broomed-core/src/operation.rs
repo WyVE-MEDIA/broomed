@@ -279,11 +279,30 @@ pub(crate) fn execute_plan_with(
     for op in ops {
         journal.record(op)?;
         move_file(op)?;
-        // mark executed
-        journal.conn.execute(
-            "UPDATE operations SET status = 'executed' WHERE id = ?1",
-            rusqlite::params![op.id.to_string()],
-        )?;
+        journal.mark_executed(&op.id)?;
+        ids.push(op.id);
+    }
+    Ok(ids)
+}
+
+/// Store everything needed to verify a later desktop Undo before writing a file.
+pub(crate) fn execute_native_plan_with(
+    ops: &[Operation],
+    root: &Path,
+    journal: &Journal,
+    mut validate: impl FnMut(&Operation) -> Result<(), CoreError>,
+) -> Result<Vec<OperationId>, CoreError> {
+    let root = root
+        .to_str()
+        .ok_or_else(|| CoreError::InvalidPath("desktop journal requires a UTF-8 folder".into()))?;
+    journal.ensure_native_evidence()?;
+    let mut ids = Vec::new();
+    for op in ops {
+        validate(op)?;
+        let expected = crate::hash::hash_file(&op.source)?;
+        journal.record_native(op, root, &expected)?;
+        execute_regular_file_with_digest(op, &expected)?;
+        journal.mark_executed(&op.id)?;
         ids.push(op.id);
     }
     Ok(ids)
@@ -291,18 +310,29 @@ pub(crate) fn execute_plan_with(
 
 /// Publish a regular file without replacing any existing destination. A
 /// filesystem without hard-link support, or a cross-device move, fails closed.
+#[cfg(test)]
 pub(crate) fn execute_regular_file_no_overwrite(op: &Operation) -> Result<(), CoreError> {
-    execute_regular_file_with_link(op, |src, dst| std::fs::hard_link(src, dst))
+    let expected = crate::hash::hash_file(&op.source)?;
+    execute_regular_file_with_digest(op, &expected)
+}
+
+fn execute_regular_file_with_digest(op: &Operation, expected: &str) -> Result<(), CoreError> {
+    execute_regular_file_with_link(op, expected, |src, dst| std::fs::hard_link(src, dst))
 }
 
 fn execute_regular_file_with_link(
     op: &Operation,
+    expected: &str,
     publish: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), CoreError> {
     if !std::fs::symlink_metadata(&op.source)?.file_type().is_file() {
         return Err(CoreError::Conflict("source is not a regular file".into()));
     }
-    let expected = crate::hash::hash_file(&op.source)?;
+    if crate::hash::hash_file(&op.source)? != expected {
+        return Err(CoreError::Conflict(
+            "file contents no longer match the saved move; nothing was changed".into(),
+        ));
+    }
     let created = match op.destination.parent() {
         Some(parent) => create_move_parents(parent)?,
         None => Vec::new(),
@@ -440,6 +470,36 @@ impl Journal {
         Ok(())
     }
 
+    fn mark_executed(&self, id: &OperationId) -> Result<(), CoreError> {
+        self.conn.execute(
+            "UPDATE operations SET status = 'executed' WHERE id = ?1",
+            rusqlite::params![id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    fn ensure_native_evidence(&self) -> Result<(), CoreError> {
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS desktop_move_evidence (
+                operation_id TEXT PRIMARY KEY REFERENCES operations(id),
+                root TEXT NOT NULL,
+                digest TEXT NOT NULL
+            );",
+        )?;
+        Ok(())
+    }
+
+    fn record_native(&self, op: &Operation, root: &str, digest: &str) -> Result<(), CoreError> {
+        let write = self.conn.unchecked_transaction()?;
+        self.record(op)?;
+        write.execute(
+            "INSERT INTO desktop_move_evidence (operation_id, root, digest) VALUES (?1, ?2, ?3)",
+            rusqlite::params![op.id.to_string(), root, digest],
+        )?;
+        write.commit()?;
+        Ok(())
+    }
+
     /// Undo by swapping src/dst: rename destination back to source.
     pub fn undo(&self, id: &OperationId) -> Result<(), CoreError> {
         let mut stmt = self.conn.prepare(
@@ -524,6 +584,69 @@ impl Journal {
         )?;
 
         Ok(())
+    }
+
+    /// Reverse only an exact desktop move, without replacing an existing original path.
+    /// No evidence or no completed row means there is no automatic recovery.
+    fn undo_native(&self, id: &OperationId) -> Result<(), CoreError> {
+        let missing_evidence = || {
+            CoreError::Conflict(
+                "this move has no verified Undo record; files were left in place".into(),
+            )
+        };
+        let has_evidence: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'desktop_move_evidence')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_evidence {
+            return Err(missing_evidence());
+        }
+        let result: Option<(String, String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT o.source, o.destination, e.root, e.digest
+                 FROM operations o JOIN desktop_move_evidence e ON o.id = e.operation_id
+                 WHERE o.id = ?1 AND o.status = 'executed' AND o.reversible = 1
+                   AND o.operation_type = 'move'",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
+        let (source, destination, root, digest) = result.ok_or_else(missing_evidence)?;
+        let root = PathBuf::from(root);
+        let original = PathBuf::from(source);
+        let moved = PathBuf::from(destination);
+        if !root.is_absolute()
+            || root.canonicalize()? != root
+            || digest.len() != 64
+            || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(CoreError::Conflict(
+                "the saved move folder or verification record changed; files were left in place"
+                    .into(),
+            ));
+        }
+        let reverse = plan_move(&moved, &original, &root, 1.0)?;
+        if reverse.source != moved || reverse.destination != original {
+            return Err(CoreError::Conflict(
+                "the saved move paths changed; files were left in place".into(),
+            ));
+        }
+        execute_regular_file_with_digest(&reverse, &digest)?;
+        self.conn.execute(
+            "UPDATE operations SET status = 'undone' WHERE id = ?1 AND status = 'executed'",
+            [id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn undo_last_native(&self, n: usize) -> Result<Vec<OperationId>, CoreError> {
+        let ids = self.latest_ids(n)?;
+        for id in &ids {
+            self.undo_native(id)?;
+        }
+        Ok(ids)
     }
 
     /// Return IDs of the latest N completed, reversible operations (rowid desc).
@@ -671,7 +794,8 @@ mod tests {
         fs::write(&src, b"original").unwrap();
         let dst = existing.join("new/folder/moved.txt");
         let op = plan_move(&src, &dst, &dir, 1.0).unwrap();
-        let error = execute_regular_file_with_link(&op, |_, _| {
+        let expected = crate::hash::hash_file(&src).unwrap();
+        let error = execute_regular_file_with_link(&op, &expected, |_, _| {
             Err(std::io::Error::other("synthetic link failure"))
         })
         .unwrap_err();

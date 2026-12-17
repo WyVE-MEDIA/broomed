@@ -42,6 +42,8 @@ Typical flow: pick a folder → read the plan → execute → undo if you change
 
 Desktop undo history is stored in Broomed's per-user app data. Temporary journals created by earlier
 builds are left untouched and are not imported; their moves are unavailable through the new Undo menu.
+Undo also leaves files in place when the moved copy has changed, the original location is occupied,
+or an earlier journal entry has no saved verification record.
 
 ## Core principles
 
