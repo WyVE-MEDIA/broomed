@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/windows-installer-smoke.yml'
+      - '.github/scripts/smoke-installed-widget.cjs'
       - 'src-tauri/Cargo.lock'
       - 'src-tauri/Cargo.toml'
       - 'src-tauri/tauri.conf.json'
@@ -48,7 +49,7 @@ jobs:
         working-directory: crates/broomed-core
       - name: Build the default Tauri desktop installer
         run: npx --yes --package=@tauri-apps/cli@2.13.1 tauri build --ci --bundles nsis --target x86_64-pc-windows-msvc -- --locked
-      - name: Verify package contents through install and uninstall
+      - name: Verify installed widget preview, apply, undo, and uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -71,6 +72,8 @@ jobs:
             if (!(Test-Path $model -PathType Leaf) -or (Get-Item $model).Length -lt 80000000) {
               throw 'Expected complete bundled local model missing from the install directory.'
             }
+            node .github/scripts/smoke-installed-widget.cjs $app $work
+            if ($LASTEXITCODE -ne 0) { throw 'Installed widget smoke failed.' }
             $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
             if ($uninstall.ExitCode -ne 0 -or (Test-Path $app)) {
               throw "Uninstaller exited $($uninstall.ExitCode) or left the application executable in place."
